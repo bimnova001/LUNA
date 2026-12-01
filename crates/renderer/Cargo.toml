@@ -13,6 +13,7 @@ path = "src/main.rs"
 anyhow = { workspace = true }
 bim_core = { path = "../core" }
 bim_ipc = { path = "../ipc" }
+serde = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true }

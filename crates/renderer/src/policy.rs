@@ -35,13 +35,37 @@ pub const QUNS_PRESENTATION_MODE: u32 = 4;
 
 /// Active reasons, strongest first: battery wins over fullscreen wins over lock.
 pub fn reasons_for(snap: &SystemSnapshot) -> Vec<PauseReason> {
-    unimplemented!()
+    let mut reasons = Vec::new();
+    if !snap.ac_online {
+        reasons.push(PauseReason::Battery);
+    }
+    if snap.notification_state == QUNS_RUNNING_D3D_FULL_SCREEN
+        || snap.notification_state == QUNS_PRESENTATION_MODE
+    {
+        reasons.push(PauseReason::Fullscreen);
+    }
+    if snap.locked {
+        reasons.push(PauseReason::Locked);
+    }
+    if !snap.session_connected {
+        reasons.push(PauseReason::SessionDisconnected);
+    }
+    reasons
 }
 
 /// Diff the previous reason set against the new snapshot and pick one action.
 pub fn decide(prev: &[PauseReason], snap: &SystemSnapshot) -> (Vec<PauseReason>, PauseAction) {
-    let _ = (prev, snap);
-    unimplemented!()
+    let now = reasons_for(snap);
+    let action = if now == prev {
+        PauseAction::None
+    } else if now.is_empty() {
+        PauseAction::Resume
+    } else if now.contains(&PauseReason::Battery) {
+        PauseAction::Teardown
+    } else {
+        PauseAction::PauseKeepFrame
+    };
+    (now, action)
 }
 
 #[cfg(test)]

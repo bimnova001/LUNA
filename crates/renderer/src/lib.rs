@@ -2,6 +2,8 @@
 
 pub mod desktop;
 pub mod gpu;
+pub mod monitors;
+pub mod policy;
 
 use windows::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX, SetErrorMode,

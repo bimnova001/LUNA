@@ -47,6 +47,7 @@ dependencies = [
  "anyhow",
  "bim_core",
  "bim_ipc",
+ "serde",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

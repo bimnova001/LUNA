@@ -2,6 +2,7 @@
 
 use bim_core::monitor::MonitorKey;
 use serde::{Deserialize, Serialize};
+use windows::core::BOOL;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MonitorRect {
@@ -20,7 +21,30 @@ pub struct Rect {
 
 /// Union of every monitor in physical pixels. Handles negative origins.
 pub fn virtual_rect(monitors: &[MonitorRect]) -> Rect {
-    unimplemented!()
+    let Some(first) = monitors.first() else {
+        return Rect {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+        };
+    };
+    let mut min_x = first.rect.x;
+    let mut min_y = first.rect.y;
+    let mut max_x = first.rect.x + first.rect.w;
+    let mut max_y = first.rect.y + first.rect.h;
+    for monitor in &monitors[1..] {
+        min_x = min_x.min(monitor.rect.x);
+        min_y = min_y.min(monitor.rect.y);
+        max_x = max_x.max(monitor.rect.x + monitor.rect.w);
+        max_y = max_y.max(monitor.rect.y + monitor.rect.h);
+    }
+    Rect {
+        x: min_x,
+        y: min_y,
+        w: max_x - min_x,
+        h: max_y - min_y,
+    }
 }
 
 /// Live view of the monitor arrangement. Call `snapshot` after WM_DISPLAYCHANGE.
@@ -32,8 +56,70 @@ impl MonitorWatcher {
     }
 
     pub fn snapshot(&self) -> Vec<MonitorRect> {
-        unimplemented!()
+        use windows::Win32::Foundation::LPARAM;
+        use windows::Win32::Graphics::Gdi::EnumDisplayMonitors;
+
+        let mut collected: Vec<MonitorRect> = Vec::new();
+        let target: *mut Vec<MonitorRect> = &mut collected;
+        unsafe {
+            let _ = EnumDisplayMonitors(
+                None,
+                None,
+                Some(collect_monitor),
+                LPARAM(target as isize),
+            );
+        }
+        collected
     }
+}
+
+impl Default for MonitorWatcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+unsafe extern "system" fn collect_monitor(
+    monitor: windows::Win32::Graphics::Gdi::HMONITOR,
+    _hdc: windows::Win32::Graphics::Gdi::HDC,
+    _clip: *mut windows::Win32::Foundation::RECT,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> BOOL {
+    use windows::Win32::Foundation::TRUE;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFOEXW};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+
+    let out = unsafe { &mut *(lparam.0 as *mut Vec<MonitorRect>) };
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+
+    if unsafe { GetMonitorInfoW(monitor, &mut info.monitorInfo) }.as_bool() {
+        let rc = info.monitorInfo.rcMonitor;
+        let mut dpi_x = 96u32;
+        let mut dpi_y = 96u32;
+        let _ = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) };
+        out.push(MonitorRect {
+            key: MonitorKey {
+                edid: None,
+                device_id: None,
+                device_name: device_name(&info.szDevice),
+                adapter_luid: 0,
+            },
+            rect: Rect {
+                x: rc.left,
+                y: rc.top,
+                w: rc.right - rc.left,
+                h: rc.bottom - rc.top,
+            },
+            dpi: dpi_x,
+        });
+    }
+    TRUE
+}
+
+fn device_name(raw: &[u16; 32]) -> String {
+    let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+    String::from_utf16_lossy(&raw[..len])
 }
 
 #[cfg(test)]
