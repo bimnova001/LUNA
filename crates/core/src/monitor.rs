@@ -47,9 +47,18 @@ pub fn parse_edid(bytes: &[u8]) -> Option<EdidId> {
     })
 }
 
+/// Parse the `EDID` registry value, which some drivers prefix with junk bytes.
+pub fn edid_from_registry_blob(bytes: &[u8]) -> Option<EdidId> {
+    const HEADER: [u8; 8] = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00];
+    bytes
+        .windows(HEADER.len())
+        .position(|window| window == HEADER)
+        .and_then(|offset| parse_edid(&bytes[offset..]))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{EdidId, MonitorKey, parse_edid};
+    use super::{EdidId, MonitorKey, edid_from_registry_blob, parse_edid};
 
     /// 128-byte EDID: Dell, product 0x41B2, serial 0x0A1B2C3D (manufacturer "DEL" = 0x10AC).
     const EDID_DEL_1080P: [u8; 128] = {
@@ -118,6 +127,28 @@ mod tests {
     }
 
     #[test]
+    fn registry_blob_with_prefix_garbage_is_parsed() {
+        // ของจริงบางไดรเวอร์มี byte ขยะก่อน header 8 ไบต์
+        let mut blob = vec![0xDE, 0xAD, 0xBE, 0xEF];
+        blob.extend_from_slice(&EDID_DEL_1080P);
+        let id = edid_from_registry_blob(&blob).expect("must find header at offset 4");
+        assert_eq!(id.manufacturer, 0x10AC);
+        assert_eq!(id.product, 0x41B2);
+        assert_eq!(id.serial, 0x0A1B2C3D);
+    }
+
+    #[test]
+    fn registry_blob_without_header_is_none() {
+        assert!(edid_from_registry_blob(&[0u8; 200]).is_none());
+    }
+
+    #[test]
+    fn registry_blob_truncated_after_header_is_none() {
+        let blob = EDID_DEL_1080P[..64].to_vec();
+        assert!(edid_from_registry_blob(&blob).is_none());
+    }
+
+    #[test]
     fn falls_back_to_device_name_when_edid_missing() {
         let a = key("\\\\.\\DISPLAY1", None);
         let b = key("\\\\.\\DISPLAY1", None);
@@ -126,3 +157,4 @@ mod tests {
         assert!(!a.matches(&c));
     }
 }
+

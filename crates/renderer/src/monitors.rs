@@ -98,11 +98,13 @@ unsafe extern "system" fn collect_monitor(
         let mut dpi_x = 96u32;
         let mut dpi_y = 96u32;
         let _ = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) };
+        let name = device_name(&info.szDevice);
+        let (edid, device_id) = monitor_identity(&name);
         out.push(MonitorRect {
             key: MonitorKey {
-                edid: None,
-                device_id: None,
-                device_name: device_name(&info.szDevice),
+                edid,
+                device_id,
+                device_name: name,
                 adapter_luid: 0,
             },
             rect: Rect {
@@ -115,6 +117,138 @@ unsafe extern "system" fn collect_monitor(
         });
     }
     TRUE
+}
+
+/// EDID and `EnumDisplayDevices` device id for the adapter monitor `\\.\DISPLAYn`.
+/// Both are `None` when the monitor exposes neither (rare); identity then falls
+/// back to the device name.
+fn monitor_identity(device_name: &str) -> (Option<bim_core::monitor::EdidId>, Option<String>) {
+    /// `EDD_GET_DEVICE_INTERFACE_NAME`
+    const GET_DEVICE_INTERFACE_NAME: u32 = 0x0000_0001;
+
+    let plain = enum_device(device_name, 0);
+    let interface = enum_device(device_name, GET_DEVICE_INTERFACE_NAME);
+    let edid = interface
+        .as_deref()
+        .and_then(edid_from_interface_path)
+        .or_else(|| plain.as_deref().and_then(edid_from_enum_key));
+    (edid, plain)
+}
+
+/// `DISPLAY_DEVICEW.DeviceID` for the monitor attached to `device_name`.
+fn enum_device(device_name: &str, flags: u32) -> Option<String> {
+    use windows::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW};
+
+    let wide: Vec<u16> = device_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut device = DISPLAY_DEVICEW {
+        cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `wide` is a NUL-terminated UTF-16 string, `device` is initialized
+    // and `cb` describes it as required by the API.
+    if !unsafe { EnumDisplayDevicesW(windows::core::PCWSTR(wide.as_ptr()), 0, &mut device, flags) }
+        .as_bool()
+    {
+        return None;
+    }
+    let id = utf16_array_to_string(&device.DeviceID);
+    (!id.is_empty()).then_some(id)
+}
+
+/// Interface path form: `\\?\DISPLAY#AUO61ED#5&2b0f&0&UID4352#{guid}`.
+/// The third segment is the true registry instance id, which is what a desktop
+/// monitor reports under `Enum\MONITOR` but laptops report under `Enum\DISPLAY`.
+fn edid_from_interface_path(path: &str) -> Option<bim_core::monitor::EdidId> {
+    let mut parts = path.split('#');
+    let _enumerator = parts.next()?;
+    let hardware = parts.next()?;
+    let instance = parts.next()?;
+    ["DISPLAY", "MONITOR"].iter().find_map(|class| {
+        let subkey = format!(
+            r"SYSTEM\CurrentControlSet\Enum\{class}\{hardware}\{instance}\Device Parameters"
+        );
+        read_edid_registry(&subkey)
+    })
+}
+
+/// Plain form: `MONITOR\DEL41B2\{guid}\0001`, used directly as the Enum subkey.
+fn edid_from_enum_key(device_id: &str) -> Option<bim_core::monitor::EdidId> {
+    read_edid_registry(&format!(
+        r"SYSTEM\CurrentControlSet\Enum\{device_id}\Device Parameters"
+    ))
+}
+
+/// Read the `EDID` REG_BINARY value under an `Enum` subkey.
+fn read_edid_registry(subkey: &str) -> Option<bim_core::monitor::EdidId> {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_BINARY, RegCloseKey, RegOpenKeyExW,
+        RegQueryValueExW,
+    };
+
+    const MAX_EDID_BYTES: u32 = 4096;
+    let path: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut key = HKEY::default();
+    // SAFETY: `path` is NUL terminated; `key` is valid storage for the handle.
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            windows::core::PCWSTR(path.as_ptr()),
+            Some(0),
+            KEY_READ,
+            &mut key,
+        )
+    };
+    if status.is_err() {
+        return None;
+    }
+
+    let mut kind = REG_BINARY;
+    let mut len = 0u32;
+    // SAFETY: querying size only; both out params are valid writable storage.
+    let mut status = unsafe {
+        RegQueryValueExW(
+            key,
+            windows::core::w!("EDID"),
+            None,
+            Some(&mut kind),
+            None,
+            Some(&mut len),
+        )
+    };
+    if status.is_err() || len == 0 || len > MAX_EDID_BYTES {
+        // SAFETY: `key` was opened above and is closed exactly once here.
+        unsafe { let _ = RegCloseKey(key); };
+        return None;
+    }
+
+    let mut buffer = vec![0u8; len as usize];
+    let mut read = len;
+    // SAFETY: `buffer` has `len` writable bytes and `read` matches its length.
+    status = unsafe {
+        RegQueryValueExW(
+            key,
+            windows::core::w!("EDID"),
+            None,
+            Some(&mut kind),
+            Some(buffer.as_mut_ptr()),
+            Some(&mut read),
+        )
+    };
+    // SAFETY: `key` was opened above and is closed exactly once here.
+    unsafe { let _ = RegCloseKey(key); };
+    if status.is_err() {
+        return None;
+    }
+    buffer.truncate(read.min(len) as usize);
+    bim_core::monitor::edid_from_registry_blob(&buffer)
+}
+
+fn utf16_array_to_string(raw: &[u16]) -> String {
+    let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+    String::from_utf16_lossy(&raw[..len])
 }
 
 fn device_name(raw: &[u16; 32]) -> String {
@@ -200,3 +334,4 @@ mod tests {
         );
     }
 }
+
