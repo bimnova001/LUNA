@@ -1,9 +1,9 @@
 {
   "minutes": 60,
-  "min_rss_mb": 220.0,
-  "max_rss_mb": 227.0,
-  "first_rss": 220.0,
-  "last_rss": 225.0,
-  "growth_mb": 5.0,
-  "exit_code": -1
+  "min_rss_mb": 221.0,
+  "max_rss_mb": 230.0,
+  "first_rss": 222.0,
+  "last_rss": 221.0,
+  "growth_mb": -1.0,
+  "exit_code": 0
 }
