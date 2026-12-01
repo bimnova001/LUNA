@@ -1,5 +1,6 @@
 //! Core types shared by agent, renderer and gui. No `unsafe`, no Win32.
 
+pub mod config_store;
 pub mod fit;
 pub mod monitor;
 pub mod types;

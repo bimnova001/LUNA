@@ -84,13 +84,53 @@ impl ConfigStore {
 
     /// Never fails: a broken config degrades to backup, then to defaults.
     pub fn load(&self) -> LoadOutcome {
-        unimplemented!()
+        let main = self.config_path();
+        match read_config(&main) {
+            Ok(cfg) => LoadOutcome::Loaded(cfg),
+            Err(main_err) => match read_config(&self.backup_path()) {
+                Ok(cfg) => LoadOutcome::Recovered(
+                    cfg,
+                    LoadProblem {
+                        detail: format!("{CONFIG_FILE} unreadable ({main_err}); recovered from {BACKUP_FILE}"),
+                    },
+                ),
+                Err(bak_err) => LoadOutcome::Defaulted(
+                    AppConfig::default(),
+                    LoadProblem {
+                        detail: format!(
+                            "no usable config: {CONFIG_FILE} ({main_err}), {BACKUP_FILE} ({bak_err})"
+                        ),
+                    },
+                ),
+            },
+        }
     }
 
     pub fn save(&self, cfg: &AppConfig) -> std::io::Result<()> {
-        let _ = cfg;
-        unimplemented!()
+        use std::io::Write;
+
+        std::fs::create_dir_all(&self.dir)?;
+        let text = toml::to_string_pretty(cfg)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+
+        let tmp = self.dir.join("config.toml.tmp");
+        {
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+        }
+
+        let main = self.config_path();
+        if main.exists() {
+            std::fs::copy(&main, self.backup_path())?;
+        }
+        std::fs::rename(&tmp, &main)
     }
+}
+
+fn read_config(path: &Path) -> Result<AppConfig, String> {
+    let text = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
+    toml::from_str(&text).map_err(|err| err.to_string())
 }
 
 #[cfg(test)]
