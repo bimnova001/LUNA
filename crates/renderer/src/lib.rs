@@ -1,5 +1,7 @@
 //! Wallpaper renderer process: WorkerW attachment + D3D11 + libmpv.
 
+pub mod desktop;
+
 use windows::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX, SetErrorMode,
     THREAD_ERROR_MODE,
