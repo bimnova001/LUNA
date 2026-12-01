@@ -1,0 +1,19 @@
+//! Wallpaper renderer process: WorkerW attachment + D3D11 + libmpv.
+
+use windows::Win32::System::Diagnostics::Debug::{
+    SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX, SetErrorMode,
+    THREAD_ERROR_MODE,
+};
+
+/// Suppress every Windows error dialog for this process.
+///
+/// # Safety
+/// `SetErrorMode` is a process-wide setting and is safe to call at startup.
+pub fn suppress_windows_error_dialogs() {
+    let mask = THREAD_ERROR_MODE(
+        SEM_FAILCRITICALERRORS.0 | SEM_NOGPFAULTERRORBOX.0 | SEM_NOOPENFILEERRORBOX.0,
+    );
+    unsafe {
+        let _ = SetErrorMode(mask);
+    }
+}
