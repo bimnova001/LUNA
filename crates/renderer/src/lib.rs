@@ -1,8 +1,13 @@
 //! Wallpaper renderer process: WorkerW attachment + D3D11 + libmpv.
 
+pub mod app;
+pub mod cli;
 pub mod desktop;
 pub mod gpu;
+pub mod logger;
+pub mod metrics;
 pub mod monitors;
+pub mod mpv;
 pub mod policy;
 
 use windows::Win32::System::Diagnostics::Debug::{
