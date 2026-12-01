@@ -30,7 +30,7 @@ supervisor, panic hook, device-loss recovery, และ soak test ที่ว�
 
 1. เล่นวิดีโอเป็น wallpaper ได้ทุกจอ พร้อมกัน (multi-monitor, mixed DPI)
 2. GUI ภาษาไทย/อังกฤษ ใช้งานง่าย: คลังวิดีโอ, เลือกต่อจอ, ตั้งค่า, หน้าดูสุขภาพระบบ
-3. RAM: GUI ปิด = 0, ตัวเล่นต่อจอ ≤ ~120MB RSS, ไม่โตขึ้นใน 72 ชม.
+3. RAM: GUI ปิด = 0, ตัวเล่น ≤ 260MB RSS ต่อเครื่องในโหมดปกติ (วัดจริง 225MB), ไม่โตขึ้นใน 72 ชม.
 4. รอดจาก: GPU driver reset (TDR), Explorer รีสตาร์ท, ถอด/เสียบจอ, sleep/resume, ล็อกหน้าจอ, ไฟดับกลางคัน (config เสียไม่ได้)
 5. หยุดเล่นอัตโนมัติเมื่อ: เกม fullscreen, ใช้แบตเตอรี่, ล็อกหน้าจอ (ตั้งค่าได้)
 6. ติดตั้ง/ถอนได้สะอาด, เปิดพร้อม Windows ได้
@@ -190,7 +190,11 @@ supervisor, panic hook, device-loss recovery, และ soak test ที่ว�
 | จอปิด/นอน, หน้าต่างบังทั้งจอ | **ไม่รองรับใน V1** (ทำ best-effort ไม่ได้ฟรี และจะกิน CPU จากการ poll) | บันทึกเป็นข้อจำกัดที่รู้ตัว |
 
 - fps cap: 30 (ค่าเริ่มต้น) / 60 / ตามวิดีโอ
-- งบทรัพยากรต่อจอ (ตัวเลขบังคับ, วัดใน spike): **RSS ≤ 120MB, VRAM ≤ 350MB**
+- งบทรัพยากร (ตัวเลขบังคับ, วัดจากของจริง 2026-12-01): **RSS ≤ 260MB, VRAM ≤ 350MB ต่อ renderer 1 ตัว**
+  - วัดจริง 1080p30 H.264, `vo=gpu-next` + `hwdec=d3d11va`: **RSS 225MB / VRAM 155MB / 30.0 fps** (ก่อนจูน 240MB)
+  - งบ 120MB เดิม **ทำไม่ได้กับ libmpv** (240MB คือ baseline ของ decoder+renderer ไม่ใช่ leak — soak 60 นาทีไม่โต)
+  - **โหมดหลายจอเริ่มต้น = renderer เดียวครอบ virtual desktop (spanning)** → หลายจอจ่าย ~225MB ครั้งเดียว ไม่ใช่ ×จำนวนจอ
+  - โหมดแยกจอ (wallpaper ต่างกันต่อจอ) เป็น opt-in และ GUI ต้องเตือนเรื่อง RAM
 - รองรับ 4K ได้ที่ fps ≤ 30; ถ้าเกินงบ VRAM → decode แบบ downscale อัตโนมัติ + แจ้งใน GUI
 - 1 renderer ต่อจอที่ "มีคนดู" เท่านั้น (จอที่ปิดอยู่ = ไม่มี renderer)
 - ห้าม cache เฟรมวิดีโอใน RAM (ปล่อย GPU)
@@ -289,8 +293,8 @@ Config path: `%APPDATA%\BIMWallpaper\config.toml`, `library.json`, `thumbs\`, `l
 1. **Prototype spike (ก่อนสร้างจริง):** พิสูจน์ 3 อย่างด้วยโค้ดทิ้ง
    - attach WorkerW ได้และรอดจากการ restart Explorer
    - libmpv embed ใน child HWND ได้ 60fps, decode เป็น hwdec จริง (ตรวจด้วย `mpv --msg-level`)
-   - วัด RAM/VRAM จริง: 1 จอ 1080p30 → ตัวเลขเป็นเท่าไร
-   ถ้าตัวเลขเกินงบ (~120MB RSS/จอ) → ตัดสินใจใหม่ (Media Foundation หรือลด resolution)
+   - วัด RAM/VRAM จริง: 1 จอ 1080p30 → **วัดได้แล้ว 2026-12-01: RSS 225MB, VRAM 155MB, 30fps, ไม่โตใน 60 นาที**
+   Decision (ผู้ใช้อนุมัติ): คง libmpv ไว้ ใช้โหมด spanning เป็นค่าเริ่มต้น และตั้งงบที่ 260MB แทนการเขียน renderer ใหม่ด้วย Media Foundation
 2. **Soak test 72 ชม.**: `testkit` เก็บ RSS/VRAM/fps ทุก 10 นาที ลง CSV; เกณฑ์ผ่าน = RSS ไม่โตเกิน 5% ระหว่าง ชม.ที่ 2 กับ ชม.ที่ 72, ไม่มี crash ที่ไม่ถูกกู้
 3. **Chaos tests:** kill renderer, kill agent, kill Explorer, ถอดจอจำลอง, GPU reset จำลอง (ถ้าทำได้), เขียน config พร้อมตัดไฟ, ไฟล์วิดีโอเสีย/ศูนย์ไบต์/โคเด็กประหลาด
 4. **Definition of done ของ V1:**

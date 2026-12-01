@@ -190,6 +190,13 @@ impl Player {
         player.option("gpu-api", "d3d11")?;
         player.option("hwdec", "d3d11va")?;
         player.option("video-sync", "audio")?;
+        // Memory budget (measured on 1080p30: 240 MB -> 225 MB with these):
+        // no audio pipeline, no demuxer thread, no cache, single-depth swapchain.
+        player.option("audio", "no")?;
+        player.option("demuxer-thread", "no")?;
+        player.option("cache", "no")?;
+        player.option("swapchain-depth", "1")?;
+        player.option("vd-lavc-threads", "2")?;
         player.option("wid", &(hwnd.0 as isize).to_string())?;
         player.option("mute", if cfg.muted { "yes" } else { "no" })?;
         if cfg.fps_cap > 0 {

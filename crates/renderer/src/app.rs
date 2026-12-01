@@ -17,8 +17,9 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_FATAL: i32 = 2;
 pub const EXIT_NO_MONITORS: i32 = 3;
 
-/// RSS ceiling for a single renderer (design doc §4).
-pub const RSS_BUDGET_BYTES: u64 = 120 * 1024 * 1024;
+/// RSS ceiling for a single renderer (design doc §4, revised 2026-12-01 after
+/// measuring the real libmpv baseline: 240 MB untuned, ~225 MB tuned).
+pub const RSS_BUDGET_BYTES: u64 = 260 * 1024 * 1024;
 /// Local VRAM ceiling for a single renderer.
 pub const VRAM_BUDGET_BYTES: u64 = 350 * 1024 * 1024;
 

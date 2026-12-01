@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const RSS_BUDGET_BYTES: u64 = 120 * 1024 * 1024;
+const RSS_BUDGET_BYTES: u64 = 260 * 1024 * 1024;
 const VRAM_BUDGET_BYTES: u64 = 350 * 1024 * 1024;
 
 fn ensure_video() -> PathBuf {
@@ -76,7 +76,7 @@ fn renderer_stays_inside_the_memory_budget() {
     assert_eq!(status.code(), Some(0), "renderer must exit cleanly");
     assert!(
         worst.rss_bytes < RSS_BUDGET_BYTES,
-        "RSS {} MB exceeds 120 MB budget",
+        "RSS {} MB exceeds 260 MB budget",
         worst.rss_bytes / (1024 * 1024)
     );
     assert!(
