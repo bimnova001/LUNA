@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Stable identity of a physical monitor, read from its EDID.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EdidId {
     pub manufacturer: u16,
     pub product: u16,

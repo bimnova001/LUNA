@@ -367,6 +367,7 @@ git commit -m "feat(ipc): agent protocol v2 with typed state DTOs"
 - กติกา: `settings.spanning == true` → คืน 1 ตัว ครอบ union ของทุกจอ (`rect`) และใช้ `span.wallpaper`; ถ้าไม่เปิด → 1 ตัวต่อจอตาม `Assignment`
   wallpaper ที่ `blacklisted` หรือ `missing` หรือไม่มีใน library → `wallpaper: None, path: None` (จอดำ)
   จอที่ไม่มี assignment → `wallpaper: None`
+  ถ้า EDID ซ้ำกันภายในชุดจอที่ต่ออยู่ (จอรุ่นเดียวกัน, serial 0) → จับคู่ assignment ด้วย `device_name` เท่านั้น; ไม่มีชื่อตรง = จอดำ (ไม่เดา)
 
 - [ ] **Step 1: เขียนเทสต์ที่ยังไม่ผ่าน**
 
