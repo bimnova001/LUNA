@@ -9,6 +9,7 @@ license.workspace = true
 bim_core = { path = "../core" }
 bim_ipc = { path = "../ipc" }
 serde = { workspace = true }
+thiserror = { workspace = true }
 uuid = { workspace = true }
 windows = { workspace = true }
 
@@ -17,3 +18,4 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
