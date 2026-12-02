@@ -1,0 +1,20 @@
+[package]
+name = "bim_keeper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "keeper"
+path = "src/main.rs"
+
+[dependencies]
+bim_core = { path = "../core" }
+windows = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

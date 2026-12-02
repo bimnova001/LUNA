@@ -63,6 +63,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bim_keeper"
+version = "0.1.0"
+dependencies = [
+ "bim_core",
+ "tempfile",
+ "windows",
+]
+
+[[package]]
 name = "bim_renderer"
 version = "0.1.0"
 dependencies = [
