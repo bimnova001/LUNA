@@ -8,6 +8,7 @@ pub mod logger;
 pub mod metrics;
 pub mod monitors;
 pub mod mpv;
+pub mod pause_event;
 pub mod policy;
 
 use windows::Win32::System::Diagnostics::Debug::{
@@ -27,3 +28,4 @@ pub fn suppress_windows_error_dialogs() {
         let _ = SetErrorMode(mask);
     }
 }
+

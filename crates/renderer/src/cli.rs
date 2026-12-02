@@ -11,6 +11,10 @@ pub struct Args {
     pub duration_secs: Option<u64>,
     pub pipe: Option<String>,
     pub muted: bool,
+    /// Window rect in physical pixels; None = the whole virtual desktop.
+    pub rect: Option<(i32, i32, i32, i32)>,
+    /// Named event the agent sets to pause this renderer.
+    pub pause_event: Option<String>,
     /// Pause when a fullscreen game is detected (agent normally drives this).
     pub respect_pause_policy: bool,
     #[cfg(feature = "simulate-device-loss")]
@@ -18,7 +22,7 @@ pub struct Args {
 }
 
 pub const USAGE: &str = "renderer --file <video> [--fps 30|60] [--fit cover|contain|stretch|original] \
-[--duration <secs>] [--pipe <name>] [--unmute] [--no-pause-policy]";
+[--duration <secs>] [--pipe <name>] [--rect x,y,w,h] [--pause-event <name>] [--unmute] [--no-pause-policy]";
 
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut file: Option<PathBuf> = None;
@@ -27,6 +31,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut duration_secs = None;
     let mut pipe = None;
     let mut muted = true;
+    let mut rect = None;
+    let mut pause_event = None;
     let mut respect_pause_policy = true;
     #[cfg(feature = "simulate-device-loss")]
     let mut simulate_device_loss = false;
@@ -60,6 +66,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
                 )
             }
             "--pipe" => pipe = Some(value("--pipe")?),
+            "--rect" => rect = Some(parse_rect(&value("--rect")?)?),
+            "--pause-event" => pause_event = Some(value("--pause-event")?),
             "--unmute" => muted = false,
             "--no-pause-policy" => respect_pause_policy = false,
             #[cfg(feature = "simulate-device-loss")]
@@ -77,10 +85,32 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         duration_secs,
         pipe,
         muted,
+        rect,
+        pause_event,
         respect_pause_policy,
         #[cfg(feature = "simulate-device-loss")]
         simulate_device_loss,
     })
+}
+
+/// `x,y,w,h` in physical pixels; width and height must be positive.
+fn parse_rect(raw: &str) -> Result<(i32, i32, i32, i32), String> {
+    let parts: Vec<&str> = raw.split(',').collect();
+    if parts.len() != 4 {
+        return Err(format!("--rect must be x,y,w,h; got {raw}"));
+    }
+    let mut values = [0i32; 4];
+    for (slot, part) in values.iter_mut().zip(&parts) {
+        *slot = part
+            .trim()
+            .parse()
+            .map_err(|_| format!("--rect must be four integers; got {raw}"))?;
+    }
+    let [x, y, w, h] = values;
+    if w <= 0 || h <= 0 {
+        return Err(format!("--rect width and height must be positive; got {raw}"));
+    }
+    Ok((x, y, w, h))
 }
 
 #[cfg(test)]
@@ -129,4 +159,35 @@ mod tests {
         assert_eq!(parsed.pipe.as_deref(), Some("bim-test"));
         assert!(!parsed.muted);
     }
+
+    #[test]
+    fn parses_pause_event_and_rect() {
+        let parsed = parse(args(&[
+            "--file",
+            "a.mp4",
+            "--rect",
+            "-1080,0,1080,1920",
+            "--pause-event",
+            r"Local\bim-pause-x",
+        ]))
+        .expect("parse");
+        assert_eq!(parsed.rect, Some((-1080, 0, 1080, 1920)));
+        assert_eq!(parsed.pause_event.as_deref(), Some(r"Local\bim-pause-x"));
+    }
+
+    #[test]
+    fn malformed_rect_is_rejected() {
+        assert!(parse(args(&["--file", "a.mp4", "--rect", "1,2,3"])).is_err());
+        assert!(parse(args(&["--file", "a.mp4", "--rect", "a,b,c,d"])).is_err());
+        assert!(parse(args(&["--file", "a.mp4", "--rect", "0,0,0,100"])).is_err());
+    }
+
+    #[test]
+    fn rect_defaults_to_none() {
+        let parsed = parse(args(&["--file", "a.mp4"])).expect("parse");
+        assert_eq!(parsed.rect, None);
+        assert_eq!(parsed.pause_event, None);
+    }
 }
+
+

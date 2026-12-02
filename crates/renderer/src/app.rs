@@ -44,13 +44,19 @@ pub fn run(args: Args) -> i32 {
         ),
     );
 
-    let rect = virtual_rect(&monitors);
-    let mut surface = match WallpaperSurface::create(crate::desktop::Rect {
-        x: rect.x,
-        y: rect.y,
-        w: rect.w,
-        h: rect.h,
-    }) {
+    let rect = args
+        .rect
+        .map(|(x, y, w, h)| crate::desktop::Rect { x, y, w, h })
+        .unwrap_or_else(|| {
+            let r = virtual_rect(&monitors);
+            crate::desktop::Rect {
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: r.h,
+            }
+        });
+    let mut surface = match WallpaperSurface::create(rect) {
         Ok(surface) => surface,
         Err(err) => {
             log("error", &format!("cannot create wallpaper window: {err}"));
@@ -90,6 +96,17 @@ pub fn run(args: Args) -> i32 {
         log("warn", "VRAM meter unavailable; metrics will report 0");
     }
 
+    let pause_event = args.pause_event.as_deref().and_then(|name| {
+        let event = crate::pause_event::PauseEvent::open(name);
+        if event.is_none() {
+            log(
+                "warn",
+                &format!("cannot open pause event {name}; agent pause disabled"),
+            );
+        }
+        event
+    });
+
     let started = Instant::now();
     let mut last_metrics = Instant::now() - METRICS_EVERY;
     let mut last_attach_check = Instant::now();
@@ -121,7 +138,26 @@ pub fn run(args: Args) -> i32 {
             }
         }
 
-        if args.respect_pause_policy && last_attach_check.elapsed() >= ATTACH_CHECK_EVERY {
+        if let Some(event) = &pause_event {
+            let should_pause = event.is_paused();
+            if should_pause != paused {
+                player.set_pause(should_pause);
+                paused = should_pause;
+                log(
+                    "info",
+                    if should_pause {
+                        "paused by agent"
+                    } else {
+                        "resumed by agent"
+                    },
+                );
+            }
+        }
+
+        if args.respect_pause_policy
+            && pause_event.is_none()
+            && last_attach_check.elapsed() >= ATTACH_CHECK_EVERY
+        {
             let snapshot = system_snapshot(&monitors);
             let (next, action) = decide(&reasons, &snapshot);
             match action {
@@ -187,11 +223,12 @@ pub fn run(args: Args) -> i32 {
             log(
                 "metrics",
                 &format!(
-                    "rss_mb={} vram_mb={} fps={:.1} uptime_s={}",
+                    "rss_mb={} vram_mb={} fps={:.1} uptime_s={} pos_s={:.2}",
                     snapshot.rss_bytes / (1024 * 1024),
                     snapshot.vram_bytes / (1024 * 1024),
                     snapshot.fps,
-                    snapshot.uptime_secs
+                    snapshot.uptime_secs,
+                    player.time_pos().unwrap_or(-1.0)
                 ),
             );
             let mut closed = false;

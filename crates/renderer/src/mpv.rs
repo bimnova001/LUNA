@@ -288,6 +288,12 @@ impl Player {
             .and_then(|v| v.parse::<f64>().ok())
     }
 
+    /// Playback position; frozen while paused, which is how tests prove a pause.
+    pub fn time_pos(&self) -> Option<f64> {
+        self.property("time-pos")
+            .and_then(|v| v.parse::<f64>().ok())
+    }
+
     fn property(&self, name: &str) -> Option<String> {
         let name = CString::new(name).ok()?;
         unsafe {

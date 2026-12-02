@@ -20,8 +20,12 @@ tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true }
 windows = { workspace = true }
 
+[dev-dependencies]
+windows = { workspace = true }
+
 [lints]
 workspace = true
 
 [features]
 simulate-device-loss = []
+
