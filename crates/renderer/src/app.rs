@@ -171,7 +171,7 @@ pub fn run(args: Args) -> i32 {
             && let Some(server) = &server
         {
             if let Ok(mut accepted) = server.accept(Duration::from_millis(1)) {
-                let _ = write_frame(&mut accepted, &encode(&Event::Ready));
+                let _ = write_frame(&mut accepted, &encode(&Event::Ready { version: env!("CARGO_PKG_VERSION").to_string() }));
                 conn = Some(accepted);
             }
         }
@@ -195,8 +195,16 @@ pub fn run(args: Args) -> i32 {
                 ),
             );
             let mut closed = false;
+            let monitor_label = monitors
+                .first()
+                .map(|m| m.key.device_name.clone())
+                .unwrap_or_else(|| "spanning".to_string());
+            let batch = vec![bim_ipc::RendererMetrics {
+                monitor: monitor_label,
+                snapshot,
+            }];
             if let Some(active) = conn.as_mut()
-                && write_frame(active, &encode(&Event::Metrics(snapshot))).is_err()
+                && write_frame(active, &encode(&Event::Metrics(batch))).is_err()
             {
                 log("warn", "metrics pipe closed");
                 closed = true;
@@ -236,3 +244,4 @@ fn ac_online() -> bool {
 pub fn monitor_keys(monitors: &[MonitorRect]) -> Vec<MonitorKey> {
     monitors.iter().map(|m| m.key.clone()).collect()
 }
+

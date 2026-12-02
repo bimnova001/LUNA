@@ -1,20 +1,115 @@
-//! Message payloads exchanged over the pipe.
+//! Message payloads exchanged over the pipe (protocol v2).
 
+use bim_core::config_store::{Assignment, SpanSettings};
+use bim_core::monitor::MonitorKey;
+use bim_core::types::{Settings, Wallpaper};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use uuid::Uuid;
+
+pub const PROTOCOL_VERSION: u16 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClientKind {
+    Gui,
+    Cli,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
-    Hello { pid: u32 },
+    Hello {
+        pid: u32,
+        kind: ClientKind,
+        protocol: u16,
+    },
     GetState,
     GetMetrics,
+    ImportVideos {
+        paths: Vec<PathBuf>,
+    },
+    RemoveWallpaper {
+        id: Uuid,
+    },
+    Assign {
+        monitor: MonitorKey,
+        wallpaper: Option<Uuid>,
+    },
+    SetSpanning {
+        wallpaper: Option<Uuid>,
+    },
+    SetSettings {
+        settings: Settings,
+    },
+    Pause,
+    Resume,
+    GetLogs {
+        tail_lines: u32,
+    },
     Shutdown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
-    Ready,
-    Metrics(MetricsSnapshot),
-    Error { detail: String },
+    Ready {
+        version: String,
+    },
+    State(AgentStateDto),
+    MonitorChanged(Vec<MonitorDto>),
+    RendererCrashed {
+        monitor: String,
+        attempt: u32,
+        blacklisted: bool,
+    },
+    Metrics(Vec<RendererMetrics>),
+    Logs {
+        lines: Vec<String>,
+    },
+    Error {
+        detail: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct AgentStateDto {
+    pub settings: Settings,
+    pub library: Vec<Wallpaper>,
+    pub assignments: Vec<Assignment>,
+    pub spanning: SpanSettings,
+    pub renderers: Vec<RendererStatusDto>,
+    pub monitors: Vec<MonitorDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MonitorDto {
+    pub key: MonitorKey,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub dpi: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RendererStateDto {
+    Starting,
+    Running,
+    Stopped,
+    GaveUp,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RendererStatusDto {
+    pub monitor: String,
+    pub state: RendererStateDto,
+    pub pid: Option<u32>,
+    pub attempt: u32,
+    pub blacklisted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RendererMetrics {
+    pub monitor: String,
+    pub snapshot: MetricsSnapshot,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,18 +134,32 @@ mod tests {
 
     #[test]
     fn request_roundtrips_json() {
-        let req = Request::Hello { pid: 1234 };
+        let req = Request::Hello {
+            pid: 1234,
+            kind: ClientKind::Gui,
+            protocol: PROTOCOL_VERSION,
+        };
         assert_eq!(decode::<Request>(&encode(&req)).unwrap(), req);
     }
 
     #[test]
     fn metrics_roundtrips_json() {
-        let ev = Event::Metrics(MetricsSnapshot {
-            rss_bytes: 64 * 1024 * 1024,
-            vram_bytes: 128 * 1024 * 1024,
-            fps: 29.97,
-            uptime_secs: 3600,
-        });
+        let ev = Event::Metrics(vec![RendererMetrics {
+            monitor: r"\\.\DISPLAY1".to_string(),
+            snapshot: MetricsSnapshot {
+                rss_bytes: 64 * 1024 * 1024,
+                vram_bytes: 128 * 1024 * 1024,
+                fps: 29.97,
+                uptime_secs: 3600,
+            },
+        }]);
         assert_eq!(decode::<Event>(&encode(&ev)).unwrap(), ev);
+    }
+
+    #[test]
+    fn default_agent_state_has_no_monitors_or_renderers() {
+        let state = AgentStateDto::default();
+        assert!(state.monitors.is_empty() && state.renderers.is_empty());
+        assert!(state.library.is_empty());
     }
 }

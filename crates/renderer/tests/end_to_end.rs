@@ -55,8 +55,11 @@ fn renderer_stays_inside_the_memory_budget() {
             Err(_) => break,
         };
         match event {
-            Event::Ready => ready = true,
-            Event::Metrics(snapshot) => {
+            Event::Ready { .. } => ready = true,
+            Event::Metrics(batch) => {
+                let Some(snapshot) = batch.into_iter().next().map(|m| m.snapshot) else {
+                    continue;
+                };
                 let worse = worst
                     .as_ref()
                     .map(|w| snapshot.rss_bytes > w.rss_bytes)
@@ -66,6 +69,7 @@ fn renderer_stays_inside_the_memory_budget() {
                 }
             }
             Event::Error { detail } => panic!("renderer reported error: {detail}"),
+            _ => {}
         }
     }
 
@@ -86,3 +90,4 @@ fn renderer_stays_inside_the_memory_budget() {
     );
     assert!(worst.fps > 20.0, "fps {:.1} too low for a 30 fps cap", worst.fps);
 }
+
