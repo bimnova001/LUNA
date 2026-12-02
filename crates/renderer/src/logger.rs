@@ -1,6 +1,5 @@
 //! Tiny file logger: never blocks the render loop, never opens a dialog.
 
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -27,18 +26,13 @@ pub fn log(level: &str, message: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let line = format!("{stamp} {level} {message}\n");
+    let line = format!("{stamp} {level} {message}");
 
     let path = match LOG_PATH.get() {
         Some(path) => path.clone(),
         None => log_path(),
     };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = file.write_all(line.as_bytes());
-    }
+    bim_core::logfile::append(&path, &line);
 }
 
 /// Install a panic hook that records the panic instead of letting a debugger
@@ -59,3 +53,4 @@ pub fn install_panic_hook() {
         log("panic", &format!("{payload} at {location}"));
     }));
 }
+
