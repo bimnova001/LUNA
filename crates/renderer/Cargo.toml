@@ -13,6 +13,7 @@ path = "src/main.rs"
 anyhow = { workspace = true }
 bim_core = { path = "../core" }
 bim_ipc = { path = "../ipc" }
+bim_win = { path = "../win" }
 libloading = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
@@ -28,4 +29,6 @@ workspace = true
 
 [features]
 simulate-device-loss = []
+
+
 

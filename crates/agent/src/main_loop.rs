@@ -1,0 +1,421 @@
+//! Agent main loop: the only place that performs I/O for the state machine.
+
+use crate::command::{Action, Command, StartSpec, apply, key_for_label};
+use crate::ipc_server;
+use crate::job::{KillJob, create_kill_job};
+use crate::spawn::{Child, SpawnRequest, spawn_renderer};
+use crate::state::{AgentState, monitor_label};
+use crate::tray::Tray;
+use bim_core::config_store::ConfigStore;
+use bim_core::fit::Fit;
+use bim_core::library::{self, FfmpegTools};
+use bim_core::types::FpsCap;
+use bim_ipc::{Event, MonitorDto, Request, decode, read_frame};
+use bim_win::monitors::{MonitorRect, MonitorWatcher};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+use std::time::{Duration, Instant};
+
+const TICK: Duration = Duration::from_secs(1);
+const MONITOR_POLL: Duration = Duration::from_secs(5);
+const LOOP_SLEEP: Duration = Duration::from_millis(50);
+
+pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
+    let log_path = agent_log_path();
+    log(&log_path, "agent start");
+
+    let (state, warning) = AgentState::load(&cfg_dir);
+    if let Some(warning) = warning {
+        log(&log_path, &warning);
+    }
+
+    let (tx, rx) = channel::<Command>();
+    let pipe = ipc_server::pipe_name();
+    let server = match ipc_server::start_server(&pipe, tx.clone()) {
+        Ok(handle) => {
+            log(&log_path, &format!("listening on {pipe}"));
+            Some(handle)
+        }
+        Err(error) => {
+            log(&log_path, &format!("cannot bind {pipe}: {error}"));
+            None
+        }
+    };
+
+    let job = match create_kill_job() {
+        Ok(job) => job,
+        Err(error) => {
+            log(&log_path, &format!("cannot create kill job: {error}"));
+            return 2;
+        }
+    };
+
+    let tray = Tray::install();
+    if tray.is_none() {
+        log(&log_path, "tray icon unavailable; running headless");
+    }
+
+    let mut runtime = Runtime {
+        state,
+        cfg_dir,
+        job,
+        children: HashMap::new(),
+        tx: tx.clone(),
+        renderer_exe: renderer_path(&agent_exe),
+        tools: library::discover_tools(),
+        log_path,
+    };
+
+    let _ = tx.send(Command::MonitorsChanged(snapshot_monitors()));
+
+    let mut last_tick = Instant::now();
+    let mut last_monitor_poll = Instant::now();
+
+    loop {
+        while let Ok(command) = rx.try_recv() {
+            let actions = apply(&mut runtime.state, command);
+            if runtime.execute(actions).is_some() {
+                runtime.shutdown();
+                drop(server);
+                return 0;
+            }
+        }
+
+        for (label, code) in runtime.reap() {
+            let monitor = key_for_label(&runtime.state, &label);
+            let _ = tx.send(Command::RendererExited {
+                monitor,
+                code,
+                now: Instant::now(),
+            });
+        }
+
+        if last_tick.elapsed() >= TICK {
+            last_tick = Instant::now();
+            let actions = apply(
+                &mut runtime.state,
+                Command::Tick {
+                    now: Instant::now(),
+                },
+            );
+            if runtime.execute(actions).is_some() {
+                runtime.shutdown();
+                drop(server);
+                return 0;
+            }
+        }
+
+        if last_monitor_poll.elapsed() >= MONITOR_POLL {
+            last_monitor_poll = Instant::now();
+            let monitors = snapshot_monitors();
+            if monitors != runtime.state.monitors {
+                let _ = tx.send(Command::MonitorsChanged(monitors));
+            }
+        }
+
+        if let Some(tray) = &tray {
+            for command in tray.pump(runtime.state.config.settings.spanning) {
+                let _ = tx.send(command);
+            }
+        }
+
+        std::thread::sleep(LOOP_SLEEP);
+    }
+}
+
+struct Runtime {
+    state: AgentState,
+    cfg_dir: PathBuf,
+    job: KillJob,
+    children: HashMap<String, Child>,
+    tx: Sender<Command>,
+    renderer_exe: PathBuf,
+    tools: FfmpegTools,
+    log_path: PathBuf,
+}
+
+impl Runtime {
+    /// Perform the I/O an action asks for. `Some(code)` means "exit now".
+    fn execute(&mut self, actions: Vec<Action>) -> Option<i32> {
+        for action in actions {
+            match action {
+                Action::StartRenderers(specs) => {
+                    for spec in specs {
+                        self.start(spec);
+                    }
+                }
+                Action::StopRenderer(monitor) => self.stop(&monitor_label(&monitor)),
+                Action::SetPaused(paused) => {
+                    for child in self.children.values() {
+                        child.set_paused(paused);
+                    }
+                }
+                Action::Persist => {
+                    if let Err(error) = ConfigStore::new(&self.cfg_dir).save(&self.state.config) {
+                        log(&self.log_path, &format!("cannot save config: {error}"));
+                    }
+                }
+                Action::Broadcast(events) => {
+                    for event in events {
+                        log_event(&self.log_path, &event);
+                    }
+                }
+                Action::Reply(_) => {}
+                Action::Import { paths, reply } => self.import(paths, reply),
+                Action::ReadLogs { tail_lines, reply } => self.read_logs(tail_lines, reply),
+                Action::Log(message) => log(&self.log_path, &message),
+                Action::Exit => return Some(0),
+            }
+        }
+        None
+    }
+
+    fn start(&mut self, spec: StartSpec) {
+        let label = monitor_label(&spec.monitor);
+        let request = SpawnRequest {
+            exe: self.renderer_exe.clone(),
+            args: renderer_args(&self.state, &spec),
+        };
+        match spawn_renderer(&self.job, &request, &spec.instance) {
+            Ok(child) => {
+                log(
+                    &self.log_path,
+                    &format!("renderer pid={} monitor={label}", child.pid),
+                );
+                if let Some(status) = self
+                    .state
+                    .renderers
+                    .iter_mut()
+                    .find(|status| status.monitor == label)
+                {
+                    status.pid = Some(child.pid);
+                    status.state = bim_ipc::RendererStateDto::Running;
+                }
+                self.children.insert(label, child);
+                self.watch_metrics(&spec);
+            }
+            Err(error) => {
+                log(&self.log_path, &format!("cannot start renderer: {error}"));
+                let _ = self.tx.send(Command::RendererExited {
+                    monitor: spec.monitor,
+                    code: Some(2),
+                    now: Instant::now(),
+                });
+            }
+        }
+    }
+
+    fn stop(&mut self, label: &str) {
+        if let Some(mut child) = self.children.remove(label) {
+            let _ = child.process.kill();
+            let _ = child.process.wait();
+            log(&self.log_path, &format!("renderer stopped monitor={label}"));
+        }
+    }
+
+    fn reap(&mut self) -> Vec<(String, Option<i32>)> {
+        let mut dead = Vec::new();
+        let mut finished = Vec::new();
+        for (label, child) in self.children.iter_mut() {
+            if !child.is_alive() {
+                let code = child
+                    .process
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .and_then(|status| status.code());
+                dead.push((label.clone(), code));
+                finished.push(label.clone());
+            }
+        }
+        for label in finished {
+            self.children.remove(&label);
+        }
+        dead
+    }
+
+    fn watch_metrics(&self, spec: &StartSpec) {
+        let pipe = renderer_pipe_name(&spec.instance);
+        let monitor = spec.monitor.clone();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut connection = loop {
+                match bim_ipc::PipeClient::connect(&pipe, Duration::from_millis(500)) {
+                    Ok(connection) => break connection,
+                    Err(_) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    Err(_) => return,
+                }
+            };
+            loop {
+                let Ok(bytes) = read_frame(&mut connection) else {
+                    return;
+                };
+                let Ok(event) = decode::<Event>(&bytes) else {
+                    continue;
+                };
+                match event {
+                    Event::Metrics(batch) => {
+                        for entry in batch {
+                            if tx
+                                .send(Command::RendererMetrics {
+                                    monitor: monitor.clone(),
+                                    snapshot: entry.snapshot,
+                                })
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                    }
+                    Event::Error { detail } => {
+                        let _ = tx.send(Command::Log(format!("renderer: {detail}")));
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
+
+    fn import(&mut self, paths: Vec<PathBuf>, reply: Sender<Event>) {
+        let mut wallpapers = Vec::new();
+        let mut errors = Vec::new();
+        for path in paths {
+            match library::import(&path, &self.state.thumbs_dir, &self.tools) {
+                Ok(wallpaper) => wallpapers.push(wallpaper),
+                Err(error) => errors.push(format!("{}: {error}", path.display())),
+            }
+        }
+        let _ = self.tx.send(Command::Imported { wallpapers, errors });
+        // Answer the client with the state *after* the import lands.
+        let _ = self.tx.send(Command::FromPipe {
+            request: Request::GetState,
+            reply,
+        });
+    }
+
+    fn read_logs(&self, tail_lines: u32, reply: Sender<Event>) {
+        let count = tail_lines as usize;
+        let mut lines = bim_core::logfile::tail(&self.log_path, count);
+        let renderer_log = self.log_path.with_file_name("renderer.log");
+        lines.extend(bim_core::logfile::tail(&renderer_log, count));
+        let _ = reply.send(Event::Logs { lines });
+    }
+
+    fn shutdown(&mut self) {
+        let labels: Vec<String> = self.children.keys().cloned().collect();
+        for label in labels {
+            self.stop(&label);
+        }
+        log(&self.log_path, "agent stop");
+    }
+}
+
+fn snapshot_monitors() -> Vec<MonitorDto> {
+    MonitorWatcher::new()
+        .snapshot()
+        .into_iter()
+        .map(to_dto)
+        .collect()
+}
+
+fn to_dto(monitor: MonitorRect) -> MonitorDto {
+    MonitorDto {
+        key: monitor.key,
+        x: monitor.rect.x,
+        y: monitor.rect.y,
+        w: monitor.rect.w,
+        h: monitor.rect.h,
+        dpi: monitor.dpi,
+    }
+}
+
+fn renderer_path(agent_exe: &Path) -> PathBuf {
+    if let Some(path) = std::env::var_os("BIM_RENDERER") {
+        return PathBuf::from(path);
+    }
+    agent_exe
+        .parent()
+        .map(|dir| dir.join("renderer.exe"))
+        .unwrap_or_else(|| PathBuf::from("renderer.exe"))
+}
+
+fn renderer_pipe_name(instance: &str) -> String {
+    format!("bim-renderer-{instance}")
+}
+
+fn renderer_args(state: &AgentState, spec: &StartSpec) -> Vec<String> {
+    let settings = &state.config.settings;
+    vec![
+        "--file".to_string(),
+        spec.path.display().to_string(),
+        "--fps".to_string(),
+        fps_arg(settings.fps_cap).to_string(),
+        "--fit".to_string(),
+        fit_arg(settings.fit).to_string(),
+        "--rect".to_string(),
+        format!(
+            "{},{},{},{}",
+            spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h
+        ),
+        "--pipe".to_string(),
+        renderer_pipe_name(&spec.instance),
+        "--no-pause-policy".to_string(),
+    ]
+}
+
+fn fps_arg(cap: FpsCap) -> u8 {
+    match cap {
+        FpsCap::Fps30 => 30,
+        FpsCap::Fps60 => 60,
+        FpsCap::Source => 0,
+    }
+}
+
+fn fit_arg(fit: Fit) -> &'static str {
+    match fit {
+        Fit::Cover => "cover",
+        Fit::Contain => "contain",
+        Fit::Stretch => "stretch",
+        Fit::Original => "original",
+    }
+}
+
+fn log_event(path: &Path, event: &Event) {
+    match event {
+        Event::RendererCrashed {
+            monitor,
+            attempt,
+            blacklisted,
+        } => log(
+            path,
+            &format!("renderer crashed monitor={monitor} attempt={attempt} blacklisted={blacklisted}"),
+        ),
+        Event::MonitorChanged(monitors) => {
+            log(path, &format!("monitors changed count={}", monitors.len()));
+        }
+        Event::Error { detail } => log(path, &format!("error: {detail}")),
+        _ => {}
+    }
+}
+
+pub fn agent_log_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("BIM_LOG_DIR") {
+        return PathBuf::from(dir).join("agent.log");
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("BIMWallpaper").join("logs").join("agent.log")
+}
+
+fn log(path: &Path, message: &str) {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    bim_core::logfile::append(path, &format!("{stamp} {message}"));
+}

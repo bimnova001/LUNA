@@ -5,9 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "agent"
+path = "src/main.rs"
+
 [dependencies]
 bim_core = { path = "../core" }
 bim_ipc = { path = "../ipc" }
+bim_win = { path = "../win" }
 serde = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
@@ -18,4 +23,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
+
+
 

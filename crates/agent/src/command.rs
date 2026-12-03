@@ -55,6 +55,8 @@ pub enum Command {
         wallpapers: Vec<Wallpaper>,
         errors: Vec<String>,
     },
+    /// Internal note from the I/O layer (renderer error, import failure...).
+    Log(String),
     TraySetSpanning(bool),
     TrayPause,
     TrayResume,
@@ -112,6 +114,7 @@ pub fn apply(state: &mut AgentState, command: Command) -> Vec<Action> {
             actions
         }
         Command::Imported { wallpapers, errors } => handle_imported(state, wallpapers, errors),
+        Command::Log(message) => vec![Action::Log(message)],
         Command::TraySetSpanning(enabled) => {
             state.config.settings.spanning = enabled;
             let mut actions = vec![Action::Persist];
@@ -468,7 +471,7 @@ fn assignment_for(state: &AgentState, monitor: &MonitorKey) -> Option<Uuid> {
         })
 }
 
-fn key_for_label(state: &AgentState, label: &str) -> MonitorKey {
+pub fn key_for_label(state: &AgentState, label: &str) -> MonitorKey {
     state
         .monitors
         .iter()
@@ -907,6 +910,8 @@ mod tests {
         );
     }
 }
+
+
 
 
 

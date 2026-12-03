@@ -29,6 +29,7 @@ version = "0.1.0"
 dependencies = [
  "bim_core",
  "bim_ipc",
+ "bim_win",
  "serde",
  "tempfile",
  "thiserror",
@@ -78,6 +79,7 @@ dependencies = [
  "anyhow",
  "bim_core",
  "bim_ipc",
+ "bim_win",
  "libloading",
  "serde",
  "tracing",
@@ -89,6 +91,15 @@ dependencies = [
 [[package]]
 name = "bim_testkit"
 version = "0.1.0"
+
+[[package]]
+name = "bim_win"
+version = "0.1.0"
+dependencies = [
+ "bim_core",
+ "serde",
+ "windows",
+]
 
 [[package]]
 name = "bitflags"
