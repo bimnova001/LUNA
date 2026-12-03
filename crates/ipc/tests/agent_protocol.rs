@@ -74,7 +74,8 @@ fn state_event_roundtrips_with_library_and_renderers() {
         dpi: 96,
     });
 
-    let event = Event::State(state.clone());
+    let event = Event::StateChanged(state.clone());
     assert_eq!(decode::<Event>(&encode(&event).unwrap()).unwrap(), event);
 }
+
 

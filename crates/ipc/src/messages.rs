@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
 
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClientKind {
@@ -21,6 +21,14 @@ pub enum Request {
         pid: u32,
         kind: ClientKind,
         protocol: u16,
+    },
+    /// Keep this connection open and push events to it. (protocol 3)
+    Subscribe {
+        kind: ClientKind,
+    },
+    /// Clear blacklisted/missing/`GaveUp` for `id` and re-plan. (protocol 3)
+    Recover {
+        id: Uuid,
     },
     GetState,
     GetMetrics,
@@ -53,7 +61,7 @@ pub enum Event {
     Ready {
         version: String,
     },
-    State(AgentStateDto),
+    StateChanged(AgentStateDto),
     MonitorChanged(Vec<MonitorDto>),
     RendererCrashed {
         monitor: String,
@@ -160,10 +168,34 @@ mod tests {
     }
 
     #[test]
+    fn protocol_version_is_3() {
+        assert_eq!(PROTOCOL_VERSION, 3);
+    }
+
+    #[test]
+    fn event_state_changed_roundtrips_json() {
+        let ev = Event::StateChanged(AgentStateDto::default());
+        assert_eq!(decode::<Event>(&encode(&ev).unwrap()).unwrap(), ev);
+        // protocol 3 name, not the old `State`
+        let json = String::from_utf8(encode(&ev).unwrap()).unwrap();
+        assert!(json.starts_with("{\"StateChanged\""), "got {json}");
+        assert!(!json.contains("{\"State\""));
+    }
+
+    #[test]
+    fn request_subscribe_and_recover_roundtrip_json() {
+        let sub = Request::Subscribe { kind: ClientKind::Gui };
+        assert_eq!(decode::<Request>(&encode(&sub).unwrap()).unwrap(), sub);
+        let rec = Request::Recover { id: Uuid::nil() };
+        assert_eq!(decode::<Request>(&encode(&rec).unwrap()).unwrap(), rec);
+    }
+
+    #[test]
     fn default_agent_state_has_no_monitors_or_renderers() {
         let state = AgentStateDto::default();
         assert!(state.monitors.is_empty() && state.renderers.is_empty());
         assert!(state.library.is_empty());
     }
 }
+
 

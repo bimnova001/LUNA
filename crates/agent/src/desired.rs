@@ -96,7 +96,9 @@ pub fn plan(
         .collect()
 }
 
-const SPANNING_NAME: &str = "spanning";
+pub const SPANNING_NAME: &str = "spanning";
+/// Public alias for callers.
+pub const SPANNING_LABEL: &str = "spanning";
 
 fn playable(library: &[Wallpaper], id: Uuid) -> Option<&Wallpaper> {
     library
@@ -393,4 +395,6 @@ mod tests {
         let _: HashMap<EdidId, usize> = counts;
     }
 }
+
+
 

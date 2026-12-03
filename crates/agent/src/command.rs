@@ -124,7 +124,7 @@ pub fn apply(state: &mut AgentState, command: Command) -> Vec<Action> {
             state.config.settings.spanning = enabled;
             let mut actions = vec![Action::Persist];
             actions.extend(reconcile(state, None, Instant::now()));
-            actions.push(Action::Broadcast(vec![Event::State(state.to_dto())]));
+            actions.push(Action::Broadcast(vec![Event::StateChanged(state.to_dto())]));
             actions
         }
         Command::TrayPause => set_paused(state, true),
@@ -149,7 +149,7 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
                 vec![send_reply(reply, ready_event())]
             }
         }
-        Request::GetState => vec![send_reply(reply, Event::State(state.to_dto()))],
+        Request::GetState => vec![send_reply(reply, Event::StateChanged(state.to_dto()))],
         Request::GetMetrics => {
             let metrics = state
                 .metrics
@@ -197,8 +197,10 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
             changed(state, reply)
         }
         Request::SetSpanning { wallpaper } => {
+            // Pick only; the `settings.spanning` toggle is independent
+            // (`SetSettings` / `TraySetSpanning`). `None` clears the pick
+            // without disabling spanning.
             state.config.spanning.wallpaper = wallpaper;
-            state.config.settings.spanning = wallpaper.is_some();
             changed(state, reply)
         }
         Request::SetSettings { settings } => {
@@ -207,17 +209,60 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
         }
         Request::Pause => {
             let mut actions = set_paused(state, true);
-            actions.push(send_reply(reply, Event::State(state.to_dto())));
+            actions.push(send_reply(reply, Event::StateChanged(state.to_dto())));
             actions
         }
         Request::Resume => {
             let mut actions = set_paused(state, false);
-            actions.push(send_reply(reply, Event::State(state.to_dto())));
+            actions.push(send_reply(reply, Event::StateChanged(state.to_dto())));
             actions
         }
         Request::GetLogs { tail_lines } => vec![Action::ReadLogs { tail_lines, reply }],
         Request::Shutdown => vec![send_reply(reply, ready_event()), Action::Exit],
+        // `Subscribe` is handled by the IPC layer on a persistent connection.
+        Request::Subscribe { .. } => Vec::new(),
+        Request::Recover { id } => recover(state, id, reply),
     }
+}
+
+/// `Request::Recover`: clear blacklist/missing/`GaveUp` for `id`, reset crash
+/// count, rescan, re-plan, persist, answer + broadcast.
+fn recover(state: &mut AgentState, id: Uuid, reply: Sender<Event>) -> Vec<Action> {
+    if let Some(wallpaper) = state.config.library.iter_mut().find(|w| w.id == id) {
+        wallpaper.blacklisted = false;
+        wallpaper.crash_count = 0;
+        wallpaper.missing = !wallpaper.path.exists();
+    }
+
+    // Which monitor labels can show this wallpaper.
+    let mut labels = Vec::new();
+    if state.config.settings.spanning && state.config.spanning.wallpaper == Some(id) {
+        labels.push(crate::desired::SPANNING_NAME.to_string());
+    }
+    for monitor in &state.monitors {
+        if assignment_for(state, &monitor.key) == Some(id) {
+            labels.push(monitor_label(&monitor.key));
+        }
+    }
+
+    for label in &labels {
+        state.retry_at.remove(label);
+        state.policies.remove(label);
+        state.applied.remove(label);
+        state.metrics.remove(label);
+    }
+    // Drop any terminal renderer for those labels so reconcile can restart.
+    state
+        .renderers
+        .retain(|renderer| !(labels.contains(&renderer.monitor)
+            && matches!(renderer.state, RendererStateDto::GaveUp | RendererStateDto::Stopped)));
+
+    let mut actions = vec![Action::Persist];
+    actions.extend(reconcile(state, None, Instant::now()));
+    let dto = state.to_dto();
+    actions.push(send_reply(reply, Event::StateChanged(dto.clone())));
+    actions.push(Action::Broadcast(vec![Event::StateChanged(dto)]));
+    actions
 }
 
 fn ready_event() -> Event {
@@ -236,7 +281,7 @@ fn send_reply(channel: Sender<Event>, event: Event) -> Action {
 fn changed(state: &mut AgentState, reply: Sender<Event>) -> Vec<Action> {
     let mut actions = vec![Action::Persist];
     actions.extend(reconcile(state, None, Instant::now()));
-    actions.push(send_reply(reply, Event::State(state.to_dto())));
+    actions.push(send_reply(reply, Event::StateChanged(state.to_dto())));
     actions
 }
 
@@ -247,7 +292,7 @@ fn set_paused(state: &mut AgentState, paused: bool) -> Vec<Action> {
     if !paused {
         actions.extend(reconcile(state, None, Instant::now()));
     }
-    actions.push(Action::Broadcast(vec![Event::State(state.to_dto())]));
+    actions.push(Action::Broadcast(vec![Event::StateChanged(state.to_dto())]));
     actions
 }
 
@@ -266,7 +311,7 @@ fn handle_missing(state: &mut AgentState, monitor: &MonitorKey) -> Vec<Action> {
         Action::Persist,
         Action::Log(format!("wallpaper on {label} is missing; renderer stopped")),
     ];
-    actions.push(Action::Broadcast(vec![Event::State(state.to_dto())]));
+    actions.push(Action::Broadcast(vec![Event::StateChanged(state.to_dto())]));
     actions
 }
 
@@ -285,7 +330,7 @@ fn handle_imported(
         actions.push(Action::Log(format!("import failed: {error}")));
     }
     actions.push(Action::Persist);
-    actions.push(Action::Broadcast(vec![Event::State(state.to_dto())]));
+    actions.push(Action::Broadcast(vec![Event::StateChanged(state.to_dto())]));
     actions
 }
 
@@ -1310,6 +1355,8 @@ mod tests {
         assert!(started(&restart).is_none(), "a missing file is not playable");
     }
 }
+
+
 
 
 

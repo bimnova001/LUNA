@@ -58,12 +58,12 @@ try {
     Wait-State { param($s) $true } | Out-Null
     $json = (Send-Request ('{"ImportVideos":{"paths":["' + $video.FullName.Replace('\','\\') + '"]}}') 60000)
     $state = Wait-State { param($s) $s -match '"library":\[\{' }
-    $library = ($state | ConvertFrom-Json).State.library
+    $library = ($state | ConvertFrom-Json).StateChanged.library
     $wallpaper = $library[0].id
-    $monitor = ($state | ConvertFrom-Json).State.monitors[0].key
+    $monitor = ($state | ConvertFrom-Json).StateChanged.monitors[0].key
     Send-Request ('{"Assign":{"monitor":' + ($monitor | ConvertTo-Json -Compress -Depth 5) + ',"wallpaper":"' + $wallpaper + '"}}') 10000 | Out-Null
     $state = Wait-State { param($s) $s -match '"state":"Running"' }
-    $before = ($state | ConvertFrom-Json).State.renderers | Where-Object { $_.state -eq "Running" }
+    $before = ($state | ConvertFrom-Json).StateChanged.renderers | Where-Object { $_.state -eq "Running" }
     Write-Host "renderer before: pid=$($before[0].pid)"
 
     # Kill the renderer: the agent must restart it after the first backoff (1s).
@@ -74,7 +74,7 @@ try {
     while ((Get-Date) -lt $restartDeadline) {
         try {
             $json = Send-Request '"GetState"' 2000 | ConvertFrom-Json
-            $running = $json.State.renderers | Where-Object { $_.state -eq "Running" -and $_.pid -ne $before[0].pid }
+            $running = $json.StateChanged.renderers | Where-Object { $_.state -eq "Running" -and $_.pid -ne $before[0].pid }
             if ($running) { $afterRestart = $running[0]; break }
         } catch { }
         Start-Sleep -Milliseconds 300
@@ -94,7 +94,7 @@ try {
     Write-Host "killed agent pid=$agentPid"
 
     $state = Wait-State { param($s) $s -match '"state":"Running"' } 20
-    $after = ($state | ConvertFrom-Json).State.renderers | Where-Object { $_.state -eq "Running" }
+    $after = ($state | ConvertFrom-Json).StateChanged.renderers | Where-Object { $_.state -eq "Running" }
     # "Wallpaper is back" means the renderer is producing metrics again.
     $metricsAt = $null
     while (((Get-Date) - $killAt).TotalSeconds -lt 20) {
@@ -123,3 +123,4 @@ Write-Host "--- keeper.log ---"
 Get-Content "$Dir\keeper.log" -ErrorAction SilentlyContinue
 Write-Host "--- agent.log (tail) ---"
 Get-Content "$Dir\agent.log" -Tail 12 -ErrorAction SilentlyContinue
+

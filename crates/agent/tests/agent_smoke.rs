@@ -68,7 +68,7 @@ fn pipe_name() -> String {
 
 fn get_state() -> Option<AgentStateDto> {
     match bim_ipc::client::request(&pipe_name(), &Request::GetState, Duration::from_secs(2)) {
-        Ok(Event::State(state)) => Some(state),
+        Ok(Event::StateChanged(state)) => Some(state),
         _ => None,
     }
 }
@@ -267,3 +267,4 @@ fn explorer_restart_leaves_exactly_one_renderer_per_monitor() {
     let _ = bim_ipc::client::request(&pipe_name(), &Request::Shutdown, Duration::from_secs(3));
     assert_eq!(agent.wait_for_exit(Duration::from_secs(10)), Some(0));
 }
+

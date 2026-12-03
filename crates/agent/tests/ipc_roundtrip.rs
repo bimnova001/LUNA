@@ -17,7 +17,7 @@ fn ipc_server_forwards_request_to_the_main_loop() {
         Ok(Command::FromPipe { request, reply }) => {
             assert!(matches!(request, Request::GetState));
             reply
-                .send(Event::State(AgentStateDto::default()))
+                .send(Event::StateChanged(AgentStateDto::default()))
                 .expect("send reply");
         }
         Ok(other) => panic!("unexpected command: {other:?}"),
@@ -26,7 +26,7 @@ fn ipc_server_forwards_request_to_the_main_loop() {
 
     let reply =
         bim_ipc::client::request(&name, &Request::GetState, Duration::from_secs(3)).expect("reply");
-    assert!(matches!(reply, Event::State(_)));
+    assert!(matches!(reply, Event::StateChanged(_)));
     worker.join().expect("worker");
 }
 
@@ -53,12 +53,12 @@ fn server_survives_a_client_that_hangs_up() {
     // A real request afterwards must still be served.
     let worker = std::thread::spawn(move || {
         if let Ok(Command::FromPipe { reply, .. }) = rx.recv_timeout(Duration::from_secs(5)) {
-            let _ = reply.send(Event::State(AgentStateDto::default()));
+            let _ = reply.send(Event::StateChanged(AgentStateDto::default()));
         }
     });
     let reply =
         bim_ipc::client::request(&name, &Request::GetState, Duration::from_secs(5)).expect("reply");
-    assert!(matches!(reply, Event::State(_)));
+    assert!(matches!(reply, Event::StateChanged(_)));
     worker.join().expect("worker");
 }
 
@@ -74,12 +74,12 @@ fn server_survives_a_client_that_connects_and_never_writes() {
     // A second client must still be served on another instance.
     let worker = std::thread::spawn(move || {
         if let Ok(Command::FromPipe { reply, .. }) = rx.recv_timeout(Duration::from_secs(5)) {
-            let _ = reply.send(Event::State(AgentStateDto::default()));
+            let _ = reply.send(Event::StateChanged(AgentStateDto::default()));
         }
     });
     let reply =
         bim_ipc::client::request(&name, &Request::GetState, Duration::from_secs(5)).expect("reply");
-    assert!(matches!(reply, Event::State(_)));
+    assert!(matches!(reply, Event::StateChanged(_)));
     worker.join().expect("worker");
 }
 
@@ -87,3 +87,4 @@ fn server_survives_a_client_that_connects_and_never_writes() {
 fn pipe_name_is_session_scoped() {
     assert!(bim_agent::ipc_server::pipe_name().starts_with("bim-wallpaper-"));
 }
+

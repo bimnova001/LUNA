@@ -59,8 +59,8 @@ try {
     Wait-State { param($s) $true } | Out-Null
     $json = (Send-Request ('{"ImportVideos":{"paths":["' + $video.FullName.Replace('\','\\') + '"]}}') 60000)
     $state = Wait-State { param($s) $s -match '"library":\[\{' }
-    $wallpaper = ($state | ConvertFrom-Json).State.library[0].id
-    $monitor = ($state | ConvertFrom-Json).State.monitors[0].key
+    $wallpaper = ($state | ConvertFrom-Json).StateChanged.library[0].id
+    $monitor = ($state | ConvertFrom-Json).StateChanged.monitors[0].key
     Send-Request ('{"Assign":{"monitor":' + ($monitor | ConvertTo-Json -Compress -Depth 5) + ',"wallpaper":"' + $wallpaper + '"}}') 10000 | Out-Null
     Wait-State { param($s) $s -match '"state":"Running"' } | Out-Null
 } finally {
@@ -79,10 +79,10 @@ $crashAt = Get-Date
 try {
     $state = Wait-State {
         param($s)
-        ($s | ConvertFrom-Json).State.renderers | Where-Object { $_.blacklisted }
+        ($s | ConvertFrom-Json).StateChanged.renderers | Where-Object { $_.blacklisted }
     } 40
     $elapsed = ((Get-Date) - $crashAt).TotalSeconds
-    $entry = ($state | ConvertFrom-Json).State.renderers | Where-Object { $_.blacklisted } | Select-Object -First 1
+    $entry = ($state | ConvertFrom-Json).StateChanged.renderers | Where-Object { $_.blacklisted } | Select-Object -First 1
     Write-Host ("blacklisted after {0:N1}s; renderer state={1} pid={2}" -f $elapsed, $entry.state, $entry.pid)
     $left = @(Get-Process -Name renderer -ErrorAction SilentlyContinue)
     Write-Host "renderers running: $($left.Count) (desktop shows through instead of a black surface)"
@@ -94,3 +94,4 @@ try {
 }
 Write-Host "--- agent.log ---"
 Get-Content (Join-Path $Dir "agent.log") -ErrorAction SilentlyContinue
+

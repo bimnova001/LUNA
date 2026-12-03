@@ -323,7 +323,7 @@ impl Runtime {
     fn import(&mut self, paths: Vec<PathBuf>, reply: Sender<Event>) {
         // ffmpeg probing can take seconds per file; it must not stall
         // renderer supervision or the tray. The GUI polls for the result.
-        let _ = reply.send(Event::State(self.state.to_dto()));
+        let _ = reply.send(Event::StateChanged(self.state.to_dto()));
         let tx = self.tx.clone();
         let thumbs_dir = self.state.thumbs_dir.clone();
         let tools = self.tools.clone();
@@ -483,6 +483,7 @@ fn log(path: &Path, message: &str) {
         .unwrap_or(0);
     bim_core::logfile::append(path, &format!("{stamp} {message}"));
 }
+
 
 
 

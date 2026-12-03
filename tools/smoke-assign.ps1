@@ -41,22 +41,22 @@ try {
     Wait-State { param($s) $true } | Out-Null
     $paths = ($videos | ForEach-Object { '"' + $_.FullName.Replace('\', '\\') + '"' }) -join ','
     Send-Request ('{"ImportVideos":{"paths":[' + $paths + ']}}') 60000 | Out-Null
-    $state = Wait-State { param($s) ($s | ConvertFrom-Json).State.library.Count -ge 2 }
+    $state = Wait-State { param($s) ($s | ConvertFrom-Json).StateChanged.library.Count -ge 2 }
     $parsed = $state | ConvertFrom-Json
-    $w1 = $parsed.State.library[0].id
-    $w2 = $parsed.State.library[1].id
-    $monitor = $parsed.State.monitors[0].key
+    $w1 = $parsed.StateChanged.library[0].id
+    $w2 = $parsed.StateChanged.library[1].id
+    $monitor = $parsed.StateChanged.monitors[0].key
     $monJson = $monitor | ConvertTo-Json -Compress -Depth 5
 
     Send-Request ('{"Assign":{"monitor":' + $monJson + ',"wallpaper":"' + $w1 + '"}}') 10000 | Out-Null
     $state = Wait-State { param($s) $s -match '"state":"Running"' }
-    $before = ($state | ConvertFrom-Json).State.renderers[0]
+    $before = ($state | ConvertFrom-Json).StateChanged.renderers[0]
     Write-Host "playing wallpaper1 pid=$($before.pid)"
 
     # Change the assignment to the second wallpaper.
     Send-Request ('{"Assign":{"monitor":' + $monJson + ',"wallpaper":"' + $w2 + '"}}') 10000 | Out-Null
-    $state = Wait-State { param($s) ($s | ConvertFrom-Json).State.renderers[0].pid -ne $before.pid }
-    $after = ($state | ConvertFrom-Json).State.renderers[0]
+    $state = Wait-State { param($s) ($s | ConvertFrom-Json).StateChanged.renderers[0].pid -ne $before.pid }
+    $after = ($state | ConvertFrom-Json).StateChanged.renderers[0]
     Write-Host "restarted for wallpaper2 pid=$($after.pid) (was $($before.pid))"
 
     $metrics = (Send-Request '"GetMetrics"' 3000) | ConvertFrom-Json
@@ -68,3 +68,4 @@ try {
 }
 Write-Host "--- agent.log ---"
 Get-Content (Join-Path $Dir "agent.log") -Tail 12 -ErrorAction SilentlyContinue
+
