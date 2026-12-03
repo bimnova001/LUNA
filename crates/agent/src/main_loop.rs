@@ -151,7 +151,7 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
         }
 
         if let Some(tray) = &tray {
-            for command in tray.pump(runtime.state.config.settings.spanning) {
+            for command in tray.pump(runtime.state.config.settings.spanning, runtime.state.config.settings.language) {
                 let _ = tx.send(command);
             }
         }
@@ -555,6 +555,7 @@ fn log(path: &Path, message: &str) {
         .unwrap_or(0);
     bim_core::logfile::append(path, &format!("{stamp} {message}"));
 }
+
 
 
 

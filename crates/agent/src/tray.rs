@@ -23,6 +23,7 @@ use windows::core::{PCWSTR, w};
 const TRAY_ID: u32 = 1;
 const WM_TRAY: u32 = WM_APP + 1;
 static MENU_CHOICE: AtomicU16 = AtomicU16::new(0);
+static MENU_LANG: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub struct Tray {
     hwnd: HWND,
@@ -97,7 +98,11 @@ impl Tray {
     }
 
     /// Drain window messages and translate a menu pick into a command.
-    pub fn pump(&self, spanning: bool) -> Vec<Command> {
+    pub fn pump(&self, spanning: bool, lang: bim_core::types::Language) -> Vec<Command> {
+        MENU_LANG.store(
+            u8::from(matches!(lang, bim_core::types::Language::En)),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let mut msg = MSG::default();
         // SAFETY: standard message pump; `msg` is valid storage.
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
@@ -159,11 +164,16 @@ fn show_menu(hwnd: HWND) {
         let Ok(menu) = CreatePopupMenu() else {
             return;
         };
+        let lang = if MENU_LANG.load(std::sync::atomic::Ordering::Relaxed) == 1 {
+            bim_core::types::Language::En
+        } else {
+            bim_core::types::Language::Th
+        };
         let items: [(u16, &str); 4] = [
-            (1, "หยุดชั่วคราว"),
-            (2, "เล่นต่อ"),
-            (3, "สลับโหมดต่อจอ"),
-            (4, "ออก"),
+            (1, crate::i18n::t(lang, "tray.pause")),
+            (2, crate::i18n::t(lang, "tray.resume")),
+            (3, crate::i18n::t(lang, "tray.toggle_spanning")),
+            (4, crate::i18n::t(lang, "tray.quit")),
         ];
         for (id, label) in items {
             let wide: Vec<u16> = label.encode_utf16().chain(std::iter::once(0)).collect();
@@ -189,6 +199,8 @@ fn show_menu(hwnd: HWND) {
         }
     }
 }
+
+
 
 
 
