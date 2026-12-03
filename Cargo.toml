@@ -42,6 +42,7 @@ windows = { version = "0.61", features = [
   "Win32_System_RemoteDesktop",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
+  "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",
   "Win32_UI_HiDpi",
   "Win32_UI_Shell",
@@ -57,6 +58,7 @@ unused_dependencies = "allow"
 panic = "abort"
 lto = "thin"
 codegen-units = 1
+
 
 
 

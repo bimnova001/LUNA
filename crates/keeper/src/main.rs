@@ -67,28 +67,26 @@ fn main() {
             }
         }
 
-        if !budget.may_restart(Instant::now()) {
-            log_line(&format!("gave_up restarts={}", budget.restarts));
-            std::process::exit(1);
-        }
-
-        match Command::new(&exe)
-            .args(&child_args)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-        {
-            Ok(child) => {
-                pid = child.id();
-                log_line(&format!("restarted pid={pid}"));
+        // Respawn with retry; `may_restart` is consulted once per attempt.
+        loop {
+            if !budget.may_restart(Instant::now()) {
+                log_line(&format!("gave_up restarts={}", budget.restarts));
+                std::process::exit(1);
             }
-            Err(error) => {
-                log_line(&format!("spawn failed for {}: {error}", exe.display()));
-                // Count it and keep trying; the budget stops runaway loops.
-                if !budget.may_restart(Instant::now()) {
-                    log_line(&format!("gave_up restarts={}", budget.restarts));
-                    std::process::exit(1);
+            match Command::new(&exe)
+                .args(&child_args)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+            {
+                Ok(child) => {
+                    pid = child.id();
+                    log_line(&format!("restarted pid={pid}"));
+                    break;
                 }
-                std::thread::sleep(std::time::Duration::from_secs(1));
+                Err(error) => {
+                    log_line(&format!("spawn failed for {}: {error}", exe.display()));
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
             }
         }
     }

@@ -260,10 +260,35 @@ pub fn run(args: Args) -> i32 {
 fn system_snapshot(monitors: &[MonitorRect]) -> SystemSnapshot {
     let _ = monitors;
     SystemSnapshot {
-        notification_state: 0,
+        notification_state: notification_state(),
         ac_online: ac_online(),
-        locked: false,
+        locked: session_locked(),
         session_connected: true,
+    }
+}
+
+/// `SHQueryUserNotificationState`; 0 (nothing pauses) when it cannot be read.
+fn notification_state() -> u32 {
+    use windows::Win32::UI::Shell::SHQueryUserNotificationState;
+    // SAFETY: no out-parameters; the windows crate returns the state.
+    match unsafe { SHQueryUserNotificationState() } {
+        Ok(state) => state.0 as u32,
+        Err(_) => 0,
+    }
+}
+
+/// A locked session cannot open the input desktop; never stuck paused on error.
+fn session_locked() -> bool {
+    use windows::Win32::System::StationsAndDesktops::{
+        CloseDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS, OpenInputDesktop,
+    };
+    // SAFETY: no attributes; a successful handle is closed immediately.
+    match unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_ACCESS_FLAGS(0)) } {
+        Ok(desktop) => {
+            unsafe { let _ = CloseDesktop(desktop); };
+            false
+        }
+        Err(_) => true,
     }
 }
 

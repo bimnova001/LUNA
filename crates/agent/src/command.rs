@@ -403,6 +403,16 @@ fn tick(state: &mut AgentState, now: Instant) -> Vec<Action> {
 
 /// Diff the planned renderer set against the live one.
 fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Action> {
+    let mut actions = Vec::new();
+    // A wallpaper that came back is playable again; never un-set `missing`
+    // for files that are still gone, so unit tests can use fake paths.
+    for wallpaper in &mut state.config.library {
+        if wallpaper.missing && wallpaper.path.exists() {
+            wallpaper.missing = false;
+            actions.push(Action::Persist);
+        }
+    }
+
     let planned: Vec<DesiredRenderer> = plan(
         &state.config.settings,
         &state.monitors,
@@ -415,8 +425,6 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
         only.is_none_or(|label| monitor_label(&entry.monitor) == label)
     })
     .collect();
-
-    let mut actions = Vec::new();
 
     let stale: Vec<String> = state
         .renderers
@@ -481,12 +489,16 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
             state.renderers.retain(|renderer| renderer.monitor != label);
             state.metrics.remove(&label);
             state.applied.remove(&label);
+            // A user-initiated restart starts with a clean restart budget.
+            state.policies.remove(&label);
+            state.retry_at.remove(&label);
         } else if state
             .renderers
             .iter()
             .any(|renderer| renderer.monitor == label && renderer.state == RendererStateDto::GaveUp)
         {
-            // A give-up is terminal until the user changes something for it.
+            // Terminal for this planned renderer until the monitor stops being
+            // planned, its wallpaper is removed, or its file is found missing.
             continue;
         }
         if state.retry_at.get(&label).is_some_and(|at| *at > now) {
@@ -1298,6 +1310,7 @@ mod tests {
         assert!(started(&restart).is_none(), "a missing file is not playable");
     }
 }
+
 
 
 
