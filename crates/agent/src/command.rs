@@ -234,12 +234,16 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
 /// `Request::Recover`: clear blacklist/missing/`GaveUp` for `id`, reset crash
 /// count, rescan, re-plan, persist, answer + broadcast.
 fn recover(state: &mut AgentState, id: Uuid, reply: Sender<Event>) -> Vec<Action> {
-    if let Some(wallpaper) = state.config.library.iter_mut().find(|w| w.id == id) {
-        wallpaper.blacklisted = false;
-        wallpaper.crash_count = 0;
-        wallpaper.missing = !wallpaper.path.exists();
-    }
+    let missing = match state.config.library.iter_mut().find(|w| w.id == id) {
+        Some(wallpaper) => {
+            library::reset_crash(std::slice::from_mut(wallpaper), id);
+            wallpaper.missing = !wallpaper.path.exists();
+            wallpaper.missing
+        }
+        None => false,
+    };
 
+    let _ = missing;
     // Which monitor labels can show this wallpaper.
     let mut labels = Vec::new();
     if state.config.settings.spanning && state.config.spanning.wallpaper == Some(id) {
@@ -1344,6 +1348,54 @@ mod tests {
     }
 
     #[test]
+    fn set_spanning_does_not_touch_the_spanning_flag() {
+        let mut state = state_two_monitors();
+        let id = state.config.library[0].id;
+        let (tx, _rx) = reply_pair();
+        apply(&mut state, Command::FromPipe { request: Request::SetSpanning { wallpaper: Some(id) }, reply: tx });
+        assert!(!state.config.settings.spanning, "pick must not enable spanning");
+        assert_eq!(state.config.spanning.wallpaper, Some(id));
+    }
+
+    #[test]
+    fn set_spanning_none_clears_pick_without_disabling() {
+        let mut state = state_two_monitors();
+        let id = state.config.library[0].id;
+        state.config.settings.spanning = true;
+        state.config.spanning.wallpaper = Some(id);
+        let (tx, _rx) = reply_pair();
+        apply(&mut state, Command::FromPipe { request: Request::SetSpanning { wallpaper: None }, reply: tx });
+        assert!(state.config.settings.spanning, "None must not disable spanning");
+        assert_eq!(state.config.spanning.wallpaper, None);
+    }
+
+    #[test]
+    fn spanning_without_wallpaper_has_no_renderer() {
+        let mut state = state_two_monitors();
+        state.config.settings.spanning = true;
+        let actions = apply(&mut state, Command::MonitorsChanged(vec![mon("D1", 0)]));
+        assert!(started(&actions).is_none());
+    }
+
+    #[test]
+    fn recover_clears_blacklist_missing_and_gave_up_and_restarts() {
+        let mut state = state_two_monitors();
+        state.monitors = vec![mon("D1", 0)];
+        let id = state.config.library[0].id;
+        state.config.library[0].blacklisted = true;
+        state.config.library[0].crash_count = 3;
+        state.config.library[0].missing = true;
+        state.renderers = vec![RendererStatusDto { state: RendererStateDto::GaveUp, ..status("D1") }];
+        let (tx, _rx) = reply_pair();
+        let actions = apply(&mut state, Command::FromPipe { request: Request::Recover { id }, reply: tx });
+        assert!(!state.config.library[0].blacklisted);
+        assert_eq!(state.config.library[0].crash_count, 0);
+        assert!(actions.iter().any(|a| matches!(a, Action::Persist)));
+        assert!(actions.iter().any(|a| matches!(a, Action::Broadcast(_))));
+        assert!(!state.renderers.iter().any(|r| r.state == RendererStateDto::GaveUp));
+    }
+
+    #[test]
     fn missing_file_stops_the_renderer_without_counting_a_crash() {
         let mut state = state_two_monitors();
         state.monitors = vec![mon("D1", 0)];
@@ -1363,6 +1415,7 @@ mod tests {
         assert!(started(&restart).is_none(), "a missing file is not playable");
     }
 }
+
 
 
 

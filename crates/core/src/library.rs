@@ -41,6 +41,20 @@ pub fn set_missing(wallpapers: &mut [Wallpaper], id: Uuid) -> bool {
     }
 }
 
+/// Recover: clear `blacklisted`, reset `crash_count`, clear `missing`. Returns
+/// true when the wallpaper is now playable-candidate.
+pub fn reset_crash(wallpapers: &mut [Wallpaper], id: Uuid) -> bool {
+    match wallpapers.iter_mut().find(|w| w.id == id) {
+        Some(wallpaper) => {
+            wallpaper.blacklisted = false;
+            wallpaper.crash_count = 0;
+            wallpaper.missing = false;
+            true
+        }
+        None => false,
+    }
+}
+
 /// Re-check every wallpaper against the filesystem. Returns the ids that went
 /// missing in this call (already-missing ids stay quiet).
 pub fn mark_missing(wallpapers: &mut [Wallpaper]) -> Vec<Uuid> {
