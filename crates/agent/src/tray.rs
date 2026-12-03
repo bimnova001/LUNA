@@ -87,7 +87,7 @@ impl Tray {
             data.hIcon = icon;
             data.uFlags |= NIF_ICON;
         }
-        write_tip(&mut data.szTip, "BIM Wallpaper");
+        write_tip(&mut data.szTip, "LUNA");
         if unsafe { Shell_NotifyIconW(NIM_ADD, &data) }.as_bool() {
             Some(Self { hwnd, added: true })
         } else {
@@ -189,5 +189,6 @@ fn show_menu(hwnd: HWND) {
         }
     }
 }
+
 
 
