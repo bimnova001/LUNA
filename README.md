@@ -45,8 +45,9 @@ to crash, leak memory, or pop up a dialog.**
   apps/games, or when the session is locked; toggle from the tray. Pause never restarts anything.
 - **Thai by default.** UI language Thai first; English available. `LUNA` tray icon with a localized
   menu.
-- **Tidy.** Config in `%APPDATA%\LUNA`, logs in `%LOCALAPPDATA%\LUNA\logs`, atomic writes with
-  `.bak` recovery, broken config falls back to safe defaults, no telemetry.
+- **Tidy.** Config in `%APPDATA%\BIMWallpaper`, logs in `%LOCALAPPDATA%\BIMWallpaper\logs`
+  (`agent.log`, `renderer.log`, `keeper.log`), atomic writes with `.bak` recovery, broken config
+  falls back to safe defaults, no telemetry.
 
 ## Screenshot
 
@@ -162,7 +163,7 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
    `#[ignore]`d suite on a real desktop before merging.
 2. **No dialogs, no panics on user paths, no memory growth.** Add measured numbers for anything
    that touches media.
-3. **No error dialogs ever**; log to `%LOCALAPPDATA%\LUNA\logs`.
+3. **No error dialogs ever**; log to `%LOCALAPPDATA%\BIMWallpaper\logs`.
 4. Keep `apply()` pure; I/O only in the main loop.
 5. No secrets in commits; `.superpowers/` is gitignored.
 
