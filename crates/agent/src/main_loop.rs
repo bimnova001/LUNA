@@ -81,9 +81,16 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
         renderer_exe: renderer_path(&agent_exe),
         agent_exe: agent_exe.clone(),
         portable,
+        keeper: None,
         tools: library::discover_tools(),
         log_path,
     };
+
+    // Protocol: `keep_agent_alive` (default on) + not portable -> agent launches
+    // a keeper watching itself; `!portable` matches autostart gating.
+    if !portable && runtime.state.config.settings.keep_agent_alive {
+        runtime.start_keeper();
+    }
 
     let _ = tx.send(Command::MonitorsChanged(snapshot_monitors()));
 
@@ -163,6 +170,7 @@ struct Runtime {
     renderer_exe: PathBuf,
     agent_exe: PathBuf,
     portable: bool,
+    keeper: Option<std::process::Child>,
     tools: FfmpegTools,
     log_path: PathBuf,
 }
@@ -193,6 +201,11 @@ impl Runtime {
                             self.state.config.settings.start_with_windows,
                             &self.log_path,
                         );
+                        if self.state.config.settings.keep_agent_alive {
+                            self.start_keeper();
+                        } else {
+                            self.stop_keeper();
+                        }
                     }
                 }
                 Action::Broadcast(events) => {
@@ -362,7 +375,57 @@ impl Runtime {
         for label in labels {
             self.stop(&label);
         }
+        // Order: stop renderers -> drop pipe -> stop keeper -> exit.
+        self.stop_keeper();
         log(&self.log_path, "agent stop");
+    }
+
+    /// Single-flight; never starts a second keeper; missing keeper is not fatal.
+    fn start_keeper(&mut self) {
+        // Drop an already-finished keeper handle before re-checking.
+        if let Some(child) = &mut self.keeper
+            && child.try_wait().ok().flatten().is_some()
+        {
+            self.keeper = None;
+        }
+        if self.keeper.is_some() {
+            return;
+        }
+        let keeper_exe = self.agent_exe.with_file_name("keeper.exe");
+        if !keeper_exe.exists() {
+            log(
+                &self.log_path,
+                &format!("keeper not found at {}; running without it", keeper_exe.display()),
+            );
+            return;
+        }
+        let mut command = std::process::Command::new(&keeper_exe);
+        command
+            .arg("--pid")
+            .arg(std::process::id().to_string())
+            .arg("--exe")
+            .arg(&self.agent_exe);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        match command.spawn() {
+            Ok(child) => {
+                log(&self.log_path, &format!("keeper started pid={}", child.id()));
+                self.keeper = Some(child);
+            }
+            Err(error) => log(&self.log_path, &format!("cannot start keeper: {error}")),
+        }
+    }
+
+    fn stop_keeper(&mut self) {
+        if let Some(mut child) = self.keeper.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+            log(&self.log_path, "keeper stopped");
+        }
     }
 }
 
@@ -492,6 +555,7 @@ fn log(path: &Path, message: &str) {
         .unwrap_or(0);
     bim_core::logfile::append(path, &format!("{stamp} {message}"));
 }
+
 
 
 
