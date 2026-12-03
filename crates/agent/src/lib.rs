@@ -2,6 +2,7 @@
 
 pub mod autostart;
 pub mod backoff;
+pub mod clients;
 pub mod command;
 pub mod desired;
 pub mod ipc_server;

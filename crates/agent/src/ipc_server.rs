@@ -70,6 +70,25 @@ fn serve_one(mut conn: bim_ipc::PipeConn, tx: &Sender<Command>) -> std::io::Resu
         return Ok(());
     };
 
+    // Protocol 3 persistent subscription: keep this connection and push events.
+    if let Request::Subscribe { kind } = request {
+        let (event_tx, event_rx) = std::sync::mpsc::channel::<Event>();
+        if tx.send(Command::Subscribe { kind, sink: event_tx }).is_err() {
+            return Ok(());
+        }
+        // Ack, then replay current state is done by the main loop on register.
+        send_event(
+            &mut conn,
+            Event::Ready { version: env!("CARGO_PKG_VERSION").to_string() },
+        )?;
+        while let Ok(event) = event_rx.recv() {
+            if send_event(&mut conn, event).is_err() {
+                break;
+            }
+        }
+        return Ok(());
+    }
+
     let (reply_tx, reply_rx) = std::sync::mpsc::channel();
     if tx
         .send(Command::FromPipe {

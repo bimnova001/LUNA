@@ -61,6 +61,11 @@ pub enum Command {
     },
     /// Internal note from the I/O layer (renderer error, import failure...).
     Log(String),
+    /// A persistent client asks for pushed events (protocol 3).
+    Subscribe {
+        kind: bim_ipc::ClientKind,
+        sink: Sender<Event>,
+    },
     TraySetSpanning(bool),
     TrayPause,
     TrayResume,
@@ -120,6 +125,7 @@ pub fn apply(state: &mut AgentState, command: Command) -> Vec<Action> {
         }
         Command::Imported { wallpapers, errors } => handle_imported(state, wallpapers, errors),
         Command::Log(message) => vec![Action::Log(message)],
+        Command::Subscribe { .. } => Vec::new(),
         Command::TraySetSpanning(enabled) => {
             state.config.settings.spanning = enabled;
             let mut actions = vec![Action::Persist];
@@ -281,7 +287,9 @@ fn send_reply(channel: Sender<Event>, event: Event) -> Action {
 fn changed(state: &mut AgentState, reply: Sender<Event>) -> Vec<Action> {
     let mut actions = vec![Action::Persist];
     actions.extend(reconcile(state, None, Instant::now()));
-    actions.push(send_reply(reply, Event::StateChanged(state.to_dto())));
+    let dto = state.to_dto();
+    actions.push(send_reply(reply, Event::StateChanged(dto.clone())));
+    actions.push(Action::Broadcast(vec![Event::StateChanged(dto)]));
     actions
 }
 
@@ -1355,6 +1363,7 @@ mod tests {
         assert!(started(&restart).is_none(), "a missing file is not playable");
     }
 }
+
 
 
 

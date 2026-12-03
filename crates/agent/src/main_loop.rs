@@ -77,6 +77,7 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
         job,
         children: HashMap::new(),
         tx: tx.clone(),
+        registry: crate::clients::ClientRegistry::new(),
         renderer_exe: renderer_path(&agent_exe),
         agent_exe: agent_exe.clone(),
         portable,
@@ -91,6 +92,12 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
 
     loop {
         while let Ok(command) = rx.try_recv() {
+            // Protocol-3 subscription: register + replay, don't feed `apply`.
+            if let Command::Subscribe { sink, .. } = &command {
+                runtime.registry.register(sink.clone());
+                let _ = sink.send(bim_ipc::Event::StateChanged(runtime.state.to_dto()));
+                continue;
+            }
             let actions = apply(&mut runtime.state, command);
             if runtime.execute(actions).is_some() {
                 runtime.shutdown();
@@ -152,6 +159,7 @@ struct Runtime {
     job: KillJob,
     children: HashMap<String, Child>,
     tx: Sender<Command>,
+    registry: crate::clients::ClientRegistry,
     renderer_exe: PathBuf,
     agent_exe: PathBuf,
     portable: bool,
@@ -188,9 +196,10 @@ impl Runtime {
                     }
                 }
                 Action::Broadcast(events) => {
-                    for event in events {
-                        log_event(&self.log_path, &event);
+                    for event in &events {
+                        log_event(&self.log_path, event);
                     }
+                    self.registry.broadcast(&events);
                 }
                 Action::Reply(_) => {}
                 Action::Import { paths, reply } => self.import(paths, reply),
@@ -483,6 +492,7 @@ fn log(path: &Path, message: &str) {
         .unwrap_or(0);
     bim_core::logfile::append(path, &format!("{stamp} {message}"));
 }
+
 
 
 
