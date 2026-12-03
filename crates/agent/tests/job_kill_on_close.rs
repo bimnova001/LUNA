@@ -60,5 +60,10 @@ fn pause_event_is_passed_to_the_child() {
 
     child.set_paused(true);
     child.set_paused(false);
+    assert!(
+        child.is_alive(),
+        "a child spawned with --pause-event must stay alive across pausing"
+    );
+    let _ = child.process.kill();
     let _ = child.process.wait();
 }

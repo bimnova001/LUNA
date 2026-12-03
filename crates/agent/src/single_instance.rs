@@ -1,6 +1,6 @@
 //! One agent per Windows session: a named mutex held for the whole run.
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, HANDLE, WIN32_ERROR};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::HSTRING;
 
@@ -16,6 +16,9 @@ fn acquire_named(name: &str) -> Option<HANDLE> {
     let name = HSTRING::from(name);
     // SAFETY: the name is a valid NUL-terminated wide string; the handle is
     // closed by the caller when the agent exits.
+    unsafe {
+        windows::Win32::Foundation::SetLastError(WIN32_ERROR(0));
+    };
     let handle = match unsafe { CreateMutexW(None, false, &name) } {
         Ok(handle) => handle,
         Err(_) => return None,
@@ -57,3 +60,4 @@ mod tests {
         };
     }
 }
+

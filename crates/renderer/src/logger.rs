@@ -15,6 +15,10 @@ pub fn init() {
 }
 
 pub fn log_path() -> PathBuf {
+    // An explicit log dir wins; the agent passes its own down to renderers.
+    if let Some(dir) = std::env::var_os("BIM_LOG_DIR") {
+        return PathBuf::from(dir).join("renderer.log");
+    }
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);

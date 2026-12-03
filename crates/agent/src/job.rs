@@ -28,12 +28,15 @@ pub fn create_kill_job() -> windows::core::Result<KillJob> {
         let handle = CreateJobObjectW(None, None)?;
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(
+        if let Err(error) = SetInformationJobObject(
             handle,
             JobObjectExtendedLimitInformation,
             &limits as *const _ as *const core::ffi::c_void,
             std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-        )?;
+        ) {
+            let _ = CloseHandle(handle);
+            return Err(error);
+        }
         Ok(KillJob { handle })
     }
 }

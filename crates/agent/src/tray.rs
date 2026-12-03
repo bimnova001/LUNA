@@ -79,11 +79,14 @@ impl Tray {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: hwnd,
             uID: TRAY_ID,
-            uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+            uFlags: NIF_MESSAGE | NIF_TIP,
             uCallbackMessage: WM_TRAY,
-            hIcon: unsafe { LoadIconW(None, IDI_APPLICATION) }.ok()?,
             ..Default::default()
         };
+        if let Ok(icon) = unsafe { LoadIconW(None, IDI_APPLICATION) } {
+            data.hIcon = icon;
+            data.uFlags |= NIF_ICON;
+        }
         write_tip(&mut data.szTip, "BIM Wallpaper");
         if unsafe { Shell_NotifyIconW(NIM_ADD, &data) }.as_bool() {
             Some(Self { hwnd, added: true })
@@ -159,7 +162,7 @@ fn show_menu(hwnd: HWND) {
         let items: [(u16, &str); 4] = [
             (1, "หยุดชั่วคราว"),
             (2, "เล่นต่อ"),
-            (3, "สลับโหมดเต็มจอ"),
+            (3, "สลับโหมดต่อจอ"),
             (4, "ออก"),
         ];
         for (id, label) in items {

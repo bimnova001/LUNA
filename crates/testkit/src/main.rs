@@ -37,6 +37,13 @@ fn sleep_mode(args: &[String]) -> ExitCode {
                 }
             },
             "--crash" => crash = true,
+            // spawn_renderer appends pause wiring; a fake child ignores it.
+            "--pause-event" => {
+                let _ = rest.next();
+            }
+            "--no-pause-policy" | "--pause-on-battery" | "--no-pause-on-battery"
+            | "--pause-on-fullscreen" | "--no-pause-on-fullscreen" | "--pause-on-lock"
+            | "--no-pause-on-lock" => {}
             other => {
                 eprintln!("testkit sleep: unknown argument {other}");
                 return ExitCode::from(2);
