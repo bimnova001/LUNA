@@ -68,6 +68,7 @@ name = "bim_keeper"
 version = "0.1.0"
 dependencies = [
  "bim_core",
+ "bim_win",
  "tempfile",
  "windows",
 ]

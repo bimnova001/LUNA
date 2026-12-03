@@ -28,45 +28,74 @@ pub fn start_server(name: &str, tx: Sender<Command>) -> std::io::Result<JoinHand
 }
 
 fn serve(server: PipeServer, tx: Sender<Command>) {
+    let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     loop {
         let Ok(mut conn) = server.accept(Duration::from_millis(500)) else {
             continue;
         };
-        let Ok(bytes) = read_frame(&mut conn) else {
-            continue;
-        };
-        let Ok(request) = decode::<Request>(&bytes) else {
-            let _ = write_frame(
+        // A client that connects and never writes must not block the others.
+        if connections.load(std::sync::atomic::Ordering::Relaxed) >= MAX_CONNECTIONS {
+            let _ = send_event(
                 &mut conn,
-                &encode(&Event::Error {
-                    detail: "malformed request".to_string(),
-                }),
+                Event::Error {
+                    detail: "too many connections".to_string(),
+                },
             );
             continue;
-        };
-
-        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
-        if tx
-            .send(Command::FromPipe {
-                request,
-                reply: reply_tx,
-            })
-            .is_err()
-        {
-            return;
         }
-        match reply_rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(event) => {
-                let _ = write_frame(&mut conn, &encode(&event));
-            }
-            Err(_) => {
-                let _ = write_frame(
-                    &mut conn,
-                    &encode(&Event::Error {
-                        detail: "agent did not answer in time".to_string(),
-                    }),
-                );
-            }
+        connections.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tx = tx.clone();
+        let connections = connections.clone();
+        std::thread::spawn(move || {
+            let _ = serve_one(conn, &tx);
+            connections.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
+}
+
+/// Longest one connection may block; the server keeps accepting regardless.
+const MAX_CONNECTIONS: usize = 16;
+
+fn serve_one(mut conn: bim_ipc::PipeConn, tx: &Sender<Command>) -> std::io::Result<()> {
+    let Ok(bytes) = read_frame(&mut conn) else {
+        return Ok(());
+    };
+    let Ok(request) = decode::<Request>(&bytes) else {
+        let _ = send_event(
+            &mut conn,
+            Event::Error {
+                detail: "malformed request".to_string(),
+            },
+        );
+        return Ok(());
+    };
+
+    let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+    if tx
+        .send(Command::FromPipe {
+            request,
+            reply: reply_tx,
+        })
+        .is_err()
+    {
+        return Ok(());
+    }
+    match reply_rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(event) => send_event(&mut conn, event)?,
+        Err(_) => {
+            let _ = send_event(
+                &mut conn,
+                Event::Error {
+                    detail: "agent did not answer in time".to_string(),
+                },
+            );
         }
     }
+    Ok(())
+}
+
+fn send_event(conn: &mut bim_ipc::PipeConn, event: Event) -> std::io::Result<()> {
+    // Serialization cannot fail for our own DTOs; never emit an empty frame.
+    let payload = encode(&event).map_err(|e| std::io::Error::other(e.to_string()))?;
+    write_frame(conn, &payload)
 }

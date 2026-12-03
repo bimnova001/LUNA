@@ -77,6 +77,8 @@ pub struct AgentStateDto {
     pub spanning: SpanSettings,
     pub renderers: Vec<RendererStatusDto>,
     pub monitors: Vec<MonitorDto>,
+    /// True while the agent has paused every renderer (tray or IPC).
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,8 +122,9 @@ pub struct MetricsSnapshot {
     pub uptime_secs: u64,
 }
 
-pub fn encode<T: Serialize>(value: &T) -> Vec<u8> {
-    serde_json::to_vec(value).unwrap_or_default()
+/// Serialization failure is a real error, never a silent empty frame.
+pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec(value)
 }
 
 pub fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, serde_json::Error> {
@@ -139,7 +142,7 @@ mod tests {
             kind: ClientKind::Gui,
             protocol: PROTOCOL_VERSION,
         };
-        assert_eq!(decode::<Request>(&encode(&req)).unwrap(), req);
+        assert_eq!(decode::<Request>(&encode(&req).unwrap()).unwrap(), req);
     }
 
     #[test]
@@ -153,7 +156,7 @@ mod tests {
                 uptime_secs: 3600,
             },
         }]);
-        assert_eq!(decode::<Event>(&encode(&ev)).unwrap(), ev);
+        assert_eq!(decode::<Event>(&encode(&ev).unwrap()).unwrap(), ev);
     }
 
     #[test]
@@ -163,3 +166,4 @@ mod tests {
         assert!(state.library.is_empty());
     }
 }
+

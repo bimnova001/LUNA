@@ -11,7 +11,9 @@ use crate::logger::{log, log_path};
 use crate::metrics::{VramMeter, rss_bytes};
 use crate::monitors::{MonitorRect, MonitorWatcher, virtual_rect};
 use crate::mpv::{Player, PlayerConfig};
-use crate::policy::{PauseAction, PauseReason, SystemSnapshot, decide};
+use crate::policy::{
+    PauseAction, PauseMask, PauseReason, SystemSnapshot, decide, mask_snapshot, normalize,
+};
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FATAL: i32 = 2;
@@ -112,7 +114,16 @@ pub fn run(args: Args) -> i32 {
     let mut last_attach_check = Instant::now();
     let mut attach_failures = 0u32;
     let mut reasons: Vec<PauseReason> = Vec::new();
+    let mut policy_paused = false;
+    let mut agent_paused = false;
     let mut paused = false;
+    let mut agent_applied = false;
+    let mask = PauseMask {
+        battery: args.pause_on_battery,
+        fullscreen: args.pause_on_fullscreen,
+        lock: args.pause_on_lock,
+    };
+    let agent_managed = pause_event.is_some();
 
     loop {
         if let Some(limit) = args.duration_secs
@@ -139,51 +150,39 @@ pub fn run(args: Args) -> i32 {
         }
 
         if let Some(event) = &pause_event {
-            let should_pause = event.is_paused();
-            if should_pause != paused {
-                player.set_pause(should_pause);
-                paused = should_pause;
-                log(
-                    "info",
-                    if should_pause {
-                        "paused by agent"
-                    } else {
-                        "resumed by agent"
-                    },
-                );
-            }
+            agent_paused = event.is_paused();
         }
 
-        if args.respect_pause_policy
-            && pause_event.is_none()
-            && last_attach_check.elapsed() >= ATTACH_CHECK_EVERY
-        {
-            let snapshot = system_snapshot(&monitors);
+        if args.respect_pause_policy && last_attach_check.elapsed() >= ATTACH_CHECK_EVERY {
+            let snapshot = mask_snapshot(system_snapshot(&monitors), &mask);
             let (next, action) = decide(&reasons, &snapshot);
-            match action {
-                PauseAction::PauseKeepFrame => {
-                    player.set_pause(true);
-                    paused = true;
-                    log("info", &format!("paused: {next:?}"));
-                }
+            match normalize(action, agent_managed) {
                 PauseAction::Teardown => {
                     log("info", "on battery: tearing down");
                     return EXIT_OK;
                 }
-                PauseAction::Resume if paused => {
-                    player.set_pause(false);
-                    paused = false;
-                    log("info", "resumed");
-                }
-                PauseAction::Resume => {
-                    if paused {
-                        player.set_pause(false);
-                        paused = false;
-                    }
-                }
+                PauseAction::PauseKeepFrame => policy_paused = true,
+                PauseAction::Resume => policy_paused = false,
                 PauseAction::None => {}
             }
+            if next != reasons {
+                log("info", &format!("pause reasons: {next:?}"));
+            }
             reasons = next;
+        }
+
+        let want_pause = policy_paused || agent_paused;
+        // Agent-driven transitions keep their own log lines.
+        if agent_paused != agent_applied {
+            agent_applied = agent_paused;
+            log(
+                "info",
+                if agent_paused { "paused by agent" } else { "resumed by agent" },
+            );
+        }
+        if want_pause != paused {
+            player.set_pause(want_pause);
+            paused = want_pause;
         }
 
         if last_attach_check.elapsed() >= ATTACH_CHECK_EVERY {
@@ -207,7 +206,7 @@ pub fn run(args: Args) -> i32 {
             && let Some(server) = &server
         {
             if let Ok(mut accepted) = server.accept(Duration::from_millis(1)) {
-                let _ = write_frame(&mut accepted, &encode(&Event::Ready { version: env!("CARGO_PKG_VERSION").to_string() }));
+                let _ = encode(&Event::Ready { version: env!("CARGO_PKG_VERSION").to_string() }).map(|payload| write_frame(&mut accepted, &payload));
                 conn = Some(accepted);
             }
         }
@@ -241,7 +240,7 @@ pub fn run(args: Args) -> i32 {
                 snapshot,
             }];
             if let Some(active) = conn.as_mut()
-                && write_frame(active, &encode(&Event::Metrics(batch))).is_err()
+                && encode(&Event::Metrics(batch)).ok().is_some_and(|payload| write_frame(active, &payload).is_err())
             {
                 log("warn", "metrics pipe closed");
                 closed = true;
@@ -281,4 +280,9 @@ fn ac_online() -> bool {
 pub fn monitor_keys(monitors: &[MonitorRect]) -> Vec<MonitorKey> {
     monitors.iter().map(|m| m.key.clone()).collect()
 }
+
+
+
+
+
 

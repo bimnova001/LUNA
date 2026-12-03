@@ -13,7 +13,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, NAMED_PIPE_MODE, PIPE_NOWAIT, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, SetNamedPipeHandleState, WaitNamedPipeW,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, SetNamedPipeHandleState,
+    WaitNamedPipeW,
 };
 use windows::core::PCWSTR;
 
@@ -58,7 +59,8 @@ impl PipeServer {
                         | PIPE_NOWAIT.0
                         | PIPE_REJECT_REMOTE_CLIENTS.0,
                 ),
-                1,
+                // Many sequential + concurrent clients on the same name.
+                PIPE_UNLIMITED_INSTANCES,
                 BUFFER_SIZE,
                 BUFFER_SIZE,
                 0,
@@ -174,6 +176,10 @@ impl Write for PipeConn {
     }
 }
 
+/// PipeConn owns a kernel handle; moving it to another thread is safe.
+// SAFETY: `handle` is uniquely owned and closed exactly once in `Drop`.
+unsafe impl Send for PipeConn {}
+
 impl Drop for PipeConn {
     fn drop(&mut self) {
         unsafe {
@@ -181,3 +187,6 @@ impl Drop for PipeConn {
         }
     }
 }
+
+
+

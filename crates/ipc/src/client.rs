@@ -28,7 +28,8 @@ impl std::error::Error for ClientError {}
 pub fn request(pipe: &str, request: &Request, timeout: Duration) -> Result<Event, ClientError> {
     let mut connection =
         PipeClient::connect(pipe, timeout).map_err(|e| ClientError::Connect(e.to_string()))?;
-    write_frame(&mut connection, &encode(request)).map_err(|e| ClientError::Io(e.to_string()))?;
+    let payload = encode(request).map_err(|e| ClientError::Io(e.to_string()))?;
+    write_frame(&mut connection, &payload).map_err(|e| ClientError::Io(e.to_string()))?;
     let bytes = read_frame(&mut connection).map_err(|e| ClientError::Io(e.to_string()))?;
     decode(&bytes).map_err(|e| ClientError::Decode(e.to_string()))
 }

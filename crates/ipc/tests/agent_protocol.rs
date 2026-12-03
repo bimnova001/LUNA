@@ -14,7 +14,7 @@ fn client_request_reaches_the_server_and_gets_a_reply() {
         let mut conn = server.accept(Duration::from_secs(5)).expect("accept");
         let request: Request = decode(&read_frame(&mut conn).unwrap()).unwrap();
         assert!(matches!(request, Request::SetSettings { .. }));
-        write_frame(&mut conn, &encode(&Event::Ready { version: "test".into() })).unwrap();
+        write_frame(&mut conn, &encode(&Event::Ready { version: "test".into() }).unwrap()).unwrap();
     });
 
     let reply = bim_ipc::client::request(
@@ -36,7 +36,7 @@ fn protocol_version_mismatch_is_representable() {
         kind: ClientKind::Gui,
         protocol: 1,
     };
-    let back: Request = decode(&encode(&hello)).unwrap();
+    let back: Request = decode(&encode(&hello).unwrap()).unwrap();
     assert_eq!(back, hello);
 }
 
@@ -75,5 +75,6 @@ fn state_event_roundtrips_with_library_and_renderers() {
     });
 
     let event = Event::State(state.clone());
-    assert_eq!(decode::<Event>(&encode(&event)).unwrap(), event);
+    assert_eq!(decode::<Event>(&encode(&event).unwrap()).unwrap(), event);
 }
+

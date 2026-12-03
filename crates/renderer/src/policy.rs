@@ -53,6 +53,47 @@ pub fn reasons_for(snap: &SystemSnapshot) -> Vec<PauseReason> {
     reasons
 }
 
+/// Which outside conditions are allowed to pause playback (user settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PauseMask {
+    pub battery: bool,
+    pub fullscreen: bool,
+    pub lock: bool,
+}
+
+impl Default for PauseMask {
+    fn default() -> Self {
+        Self {
+            battery: true,
+            fullscreen: true,
+            lock: true,
+        }
+    }
+}
+
+/// Drop the conditions the user disabled before deciding.
+pub fn mask_snapshot(mut snap: SystemSnapshot, mask: &PauseMask) -> SystemSnapshot {
+    if !mask.battery {
+        snap.ac_online = true;
+    }
+    if !mask.fullscreen {
+        snap.notification_state = 0;
+    }
+    if !mask.lock {
+        snap.locked = false;
+    }
+    snap
+}
+
+/// When an agent owns this process, a battery teardown becomes a pause so the
+/// renderer survives until AC power returns.
+pub fn normalize(action: PauseAction, agent_managed: bool) -> PauseAction {
+    match (action, agent_managed) {
+        (PauseAction::Teardown, true) => PauseAction::PauseKeepFrame,
+        _ => action,
+    }
+}
+
 /// Diff the previous reason set against the new snapshot and pick one action.
 pub fn decide(prev: &[PauseReason], snap: &SystemSnapshot) -> (Vec<PauseReason>, PauseAction) {
     let now = reasons_for(snap);
@@ -170,4 +211,44 @@ mod tests {
         };
         assert_eq!(decide(&[], &snap).0, vec![PauseReason::SessionDisconnected]);
     }
+
+    #[test]
+    fn mask_removes_conditions_the_user_disabled() {
+        let snap = SystemSnapshot {
+            notification_state: QUNS_RUNNING_D3D_FULL_SCREEN,
+            ac_online: false,
+            locked: true,
+            session_connected: true,
+        };
+        let masked = mask_snapshot(snap, &PauseMask {
+            battery: false,
+            fullscreen: false,
+            lock: false,
+        });
+        assert!(masked.ac_online);
+        assert_eq!(masked.notification_state, 0);
+        assert!(!masked.locked);
+        assert_eq!(decide(&[], &masked).1, PauseAction::None);
+    }
+
+    #[test]
+    fn mask_keeps_enabled_conditions() {
+        let snap = SystemSnapshot {
+            ac_online: false,
+            ..snap()
+        };
+        let masked = mask_snapshot(snap, &PauseMask::default());
+        assert_eq!(decide(&[], &masked).1, PauseAction::Teardown);
+    }
+
+    #[test]
+    fn agent_managed_teardown_becomes_a_pause() {
+        assert_eq!(
+            normalize(PauseAction::Teardown, true),
+            PauseAction::PauseKeepFrame
+        );
+        assert_eq!(normalize(PauseAction::Teardown, false), PauseAction::Teardown);
+        assert_eq!(normalize(PauseAction::Resume, true), PauseAction::Resume);
+    }
 }
+

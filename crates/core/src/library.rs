@@ -30,6 +30,17 @@ pub fn find(wallpapers: &[Wallpaper], id: Uuid) -> Option<&Wallpaper> {
     wallpapers.iter().find(|w| w.id == id)
 }
 
+/// Mark one wallpaper missing. Returns true when this call changed it.
+pub fn set_missing(wallpapers: &mut [Wallpaper], id: Uuid) -> bool {
+    match wallpapers.iter_mut().find(|w| w.id == id) {
+        Some(wallpaper) if !wallpaper.missing => {
+            wallpaper.missing = true;
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Re-check every wallpaper against the filesystem. Returns the ids that went
 /// missing in this call (already-missing ids stay quiet).
 pub fn mark_missing(wallpapers: &mut [Wallpaper]) -> Vec<Uuid> {

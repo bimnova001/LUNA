@@ -11,7 +11,7 @@ use bim_core::config_store::ConfigStore;
 use bim_core::fit::Fit;
 use bim_core::library::{self, FfmpegTools};
 use bim_core::types::FpsCap;
-use bim_ipc::{Event, MonitorDto, Request, decode, read_frame};
+use bim_ipc::{Event, MonitorDto, decode, read_frame};
 use bim_win::monitors::{MonitorRect, MonitorWatcher};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -37,12 +37,12 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
         log(&log_path, &warning);
     }
 
-    // Keep the Run entry in sync with the saved setting.
+    // Keep the Run entry in sync with the saved setting, unless running with a
+    // portable/explicit config dir (tests, throwaway profiles).
     let want_autostart = state.config.settings.start_with_windows;
-    if autostart::is_enabled() != want_autostart {
-        if let Err(error) = autostart::set_enabled(&agent_exe, want_autostart) {
-            log(&log_path, &format!("cannot update autostart: {error}"));
-        }
+    let portable = std::env::var_os("BIM_CONFIG_DIR").is_some();
+    if !portable {
+        sync_autostart(&agent_exe, want_autostart, &log_path);
     }
 
     let (tx, rx) = channel::<Command>();
@@ -78,6 +78,8 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
         children: HashMap::new(),
         tx: tx.clone(),
         renderer_exe: renderer_path(&agent_exe),
+        agent_exe: agent_exe.clone(),
+        portable,
         tools: library::discover_tools(),
         log_path,
     };
@@ -99,11 +101,16 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
 
         for (label, code) in runtime.reap() {
             let monitor = key_for_label(&runtime.state, &label);
-            let _ = tx.send(Command::RendererExited {
-                monitor,
-                code,
-                now: Instant::now(),
-            });
+            // A dead child whose file is gone is "missing", not a crash.
+            let missing = code != Some(0)
+                && crate::command::wallpaper_path_for(&runtime.state, &monitor)
+                    .is_some_and(|path| !path.exists());
+            let command = if missing {
+                Command::MissingFile { monitor }
+            } else {
+                Command::RendererExited { monitor, code, now: Instant::now() }
+            };
+            let _ = tx.send(command);
         }
 
         if last_tick.elapsed() >= TICK {
@@ -146,6 +153,8 @@ struct Runtime {
     children: HashMap<String, Child>,
     tx: Sender<Command>,
     renderer_exe: PathBuf,
+    agent_exe: PathBuf,
+    portable: bool,
     tools: FfmpegTools,
     log_path: PathBuf,
 }
@@ -170,6 +179,13 @@ impl Runtime {
                     if let Err(error) = ConfigStore::new(&self.cfg_dir).save(&self.state.config) {
                         log(&self.log_path, &format!("cannot save config: {error}"));
                     }
+                    if !self.portable {
+                        sync_autostart(
+                            &self.agent_exe,
+                            self.state.config.settings.start_with_windows,
+                            &self.log_path,
+                        );
+                    }
                 }
                 Action::Broadcast(events) => {
                     for event in events {
@@ -188,6 +204,15 @@ impl Runtime {
 
     fn start(&mut self, spec: StartSpec) {
         let label = monitor_label(&spec.monitor);
+        // A file that vanished between planning and spawning is missing, not a crash.
+        if !spec.path.exists() {
+            log(
+                &self.log_path,
+                &format!("wallpaper missing monitor={label} file={}", spec.path.display()),
+            );
+            let _ = self.tx.send(Command::MissingFile { monitor: spec.monitor });
+            return;
+        }
         let request = SpawnRequest {
             exe: self.renderer_exe.clone(),
             args: renderer_args(&self.state, &spec),
@@ -296,19 +321,22 @@ impl Runtime {
     }
 
     fn import(&mut self, paths: Vec<PathBuf>, reply: Sender<Event>) {
-        let mut wallpapers = Vec::new();
-        let mut errors = Vec::new();
-        for path in paths {
-            match library::import(&path, &self.state.thumbs_dir, &self.tools) {
-                Ok(wallpaper) => wallpapers.push(wallpaper),
-                Err(error) => errors.push(format!("{}: {error}", path.display())),
+        // ffmpeg probing can take seconds per file; it must not stall
+        // renderer supervision or the tray. The GUI polls for the result.
+        let _ = reply.send(Event::State(self.state.to_dto()));
+        let tx = self.tx.clone();
+        let thumbs_dir = self.state.thumbs_dir.clone();
+        let tools = self.tools.clone();
+        std::thread::spawn(move || {
+            let mut wallpapers = Vec::new();
+            let mut errors = Vec::new();
+            for path in paths {
+                match library::import(&path, &thumbs_dir, &tools) {
+                    Ok(wallpaper) => wallpapers.push(wallpaper),
+                    Err(error) => errors.push(format!("{}: {error}", path.display())),
+                }
             }
-        }
-        let _ = self.tx.send(Command::Imported { wallpapers, errors });
-        // Answer the client with the state *after* the import lands.
-        let _ = self.tx.send(Command::FromPipe {
-            request: Request::GetState,
-            reply,
+            let _ = tx.send(Command::Imported { wallpapers, errors });
         });
     }
 
@@ -348,6 +376,15 @@ fn to_dto(monitor: MonitorRect) -> MonitorDto {
     }
 }
 
+fn sync_autostart(exe: &Path, want: bool, log_path: &Path) {
+    if autostart::is_enabled() == want {
+        return;
+    }
+    if let Err(error) = autostart::set_enabled(exe, want) {
+        log(log_path, &format!("cannot update autostart: {error}"));
+    }
+}
+
 fn renderer_path(agent_exe: &Path) -> PathBuf {
     if let Some(path) = std::env::var_os("BIM_RENDERER") {
         return PathBuf::from(path);
@@ -378,8 +415,20 @@ fn renderer_args(state: &AgentState, spec: &StartSpec) -> Vec<String> {
         ),
         "--pipe".to_string(),
         renderer_pipe_name(&spec.instance),
-        "--no-pause-policy".to_string(),
+        // The renderer keeps its own policy (battery/fullscreen/lock) and
+        // honours the agent's pause event on top of it.
+        flag(settings.pause_on_battery, "pause-on-battery"),
+        flag(settings.pause_on_fullscreen, "pause-on-fullscreen"),
+        flag(settings.pause_on_lock, "pause-on-lock"),
     ]
+}
+
+fn flag(enabled: bool, name: &str) -> String {
+    if enabled {
+        format!("--{name}")
+    } else {
+        format!("--no-{name}")
+    }
 }
 
 fn fps_arg(cap: FpsCap) -> u8 {
@@ -434,3 +483,6 @@ fn log(path: &Path, message: &str) {
         .unwrap_or(0);
     bim_core::logfile::append(path, &format!("{stamp} {message}"));
 }
+
+
+

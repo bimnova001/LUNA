@@ -2,18 +2,32 @@
 
 use bim_core::config_store::{AppConfig, ConfigStore, LoadOutcome};
 use bim_core::monitor::MonitorKey;
+use bim_core::types::FpsCap;
+use bim_core::Fit;
 use bim_ipc::{AgentStateDto, MetricsSnapshot, MonitorDto, RendererStatusDto};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::backoff::RestartPolicy;
+use crate::desired::Rect;
+
+/// What a live renderer was started with, so a change can restart it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedSpec {
+    pub path: PathBuf,
+    pub rect: Rect,
+    pub fps: FpsCap,
+    pub fit: Fit,
+}
 
 pub struct AgentState {
     pub config: AppConfig,
     pub monitors: Vec<MonitorDto>,
     pub renderers: Vec<RendererStatusDto>,
     pub metrics: HashMap<String, MetricsSnapshot>,
+    /// The spec each running renderer was launched with, keyed by label.
+    pub applied: HashMap<String, AppliedSpec>,
     pub paused: bool,
     pub started_at: Instant,
     /// Restart budget per renderer label (`RendererStatusDto::monitor`).
@@ -37,6 +51,7 @@ impl AgentState {
             monitors: Vec::new(),
             renderers: Vec::new(),
             metrics: HashMap::new(),
+            applied: HashMap::new(),
             paused: false,
             started_at: Instant::now(),
             policies: HashMap::new(),
@@ -69,6 +84,7 @@ impl AgentState {
             spanning: self.config.spanning.clone(),
             renderers: self.renderers.clone(),
             monitors: self.monitors.clone(),
+            paused: self.paused,
         }
     }
 }

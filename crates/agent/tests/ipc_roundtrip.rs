@@ -63,6 +63,27 @@ fn server_survives_a_client_that_hangs_up() {
 }
 
 #[test]
+fn server_survives_a_client_that_connects_and_never_writes() {
+    let name = format!("bim-agent-hang-{}", std::process::id());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _handle = bim_agent::ipc_server::start_server(&name, tx).expect("start");
+
+    // Connect and stay silent, holding the connection open.
+    let _silent = PipeClient::connect(&name, Duration::from_secs(3)).expect("connect");
+
+    // A second client must still be served on another instance.
+    let worker = std::thread::spawn(move || {
+        if let Ok(Command::FromPipe { reply, .. }) = rx.recv_timeout(Duration::from_secs(5)) {
+            let _ = reply.send(Event::State(AgentStateDto::default()));
+        }
+    });
+    let reply =
+        bim_ipc::client::request(&name, &Request::GetState, Duration::from_secs(5)).expect("reply");
+    assert!(matches!(reply, Event::State(_)));
+    worker.join().expect("worker");
+}
+
+#[test]
 fn pipe_name_is_session_scoped() {
     assert!(bim_agent::ipc_server::pipe_name().starts_with("bim-wallpaper-"));
 }

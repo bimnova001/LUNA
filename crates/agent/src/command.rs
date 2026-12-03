@@ -6,7 +6,7 @@
 
 use crate::backoff::{RestartPolicy, classify, next_delay};
 use crate::desired::{DesiredRenderer, Rect, plan};
-use crate::state::{AgentState, monitor_label};
+use crate::state::{AgentState, AppliedSpec, monitor_label};
 use bim_core::config_store::Assignment;
 use bim_core::library;
 use bim_core::monitor::MonitorKey;
@@ -48,6 +48,10 @@ pub enum Command {
     RendererMetrics {
         monitor: MonitorKey,
         snapshot: MetricsSnapshot,
+    },
+    /// The I/O layer found the wallpaper file gone; do not count a crash.
+    MissingFile {
+        monitor: MonitorKey,
     },
     MonitorsChanged(Vec<MonitorDto>),
     /// Result of the main loop's `Action::Import`.
@@ -107,10 +111,11 @@ pub fn apply(state: &mut AgentState, command: Command) -> Vec<Action> {
                 },
             ])])]
         }
+        Command::MissingFile { monitor } => handle_missing(state, &monitor),
         Command::MonitorsChanged(monitors) => {
             state.monitors = monitors.clone();
             let mut actions = vec![Action::Broadcast(vec![Event::MonitorChanged(monitors)])];
-            actions.extend(reconcile(state, None));
+            actions.extend(reconcile(state, None, Instant::now()));
             actions
         }
         Command::Imported { wallpapers, errors } => handle_imported(state, wallpapers, errors),
@@ -118,7 +123,7 @@ pub fn apply(state: &mut AgentState, command: Command) -> Vec<Action> {
         Command::TraySetSpanning(enabled) => {
             state.config.settings.spanning = enabled;
             let mut actions = vec![Action::Persist];
-            actions.extend(reconcile(state, None));
+            actions.extend(reconcile(state, None, Instant::now()));
             actions.push(Action::Broadcast(vec![Event::State(state.to_dto())]));
             actions
         }
@@ -170,11 +175,18 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
             changed(state, reply)
         }
         Request::Assign { monitor, wallpaper } => {
+            let ambiguous = is_ambiguous_edid(&state.monitors, &monitor);
             match state
                 .config
                 .assignments
                 .iter_mut()
-                .find(|existing| existing.monitor.matches(&monitor))
+                .find(|existing| {
+                    if ambiguous {
+                        existing.monitor.device_name == monitor.device_name
+                    } else {
+                        existing.monitor.matches(&monitor)
+                    }
+                })
             {
                 Some(existing) => existing.wallpaper = wallpaper,
                 None => state.config.assignments.push(Assignment {
@@ -223,17 +235,39 @@ fn send_reply(channel: Sender<Event>, event: Event) -> Action {
 /// Persist, re-plan, and answer the requester with the new state.
 fn changed(state: &mut AgentState, reply: Sender<Event>) -> Vec<Action> {
     let mut actions = vec![Action::Persist];
-    actions.extend(reconcile(state, None));
+    actions.extend(reconcile(state, None, Instant::now()));
     actions.push(send_reply(reply, Event::State(state.to_dto())));
     actions
 }
 
 fn set_paused(state: &mut AgentState, paused: bool) -> Vec<Action> {
     state.paused = paused;
-    vec![
-        Action::SetPaused(paused),
-        Action::Broadcast(vec![Event::State(state.to_dto())]),
-    ]
+    let mut actions = vec![Action::SetPaused(paused)];
+    // Leaving pause must re-apply whatever changed while paused.
+    if !paused {
+        actions.extend(reconcile(state, None, Instant::now()));
+    }
+    actions.push(Action::Broadcast(vec![Event::State(state.to_dto())]));
+    actions
+}
+
+fn handle_missing(state: &mut AgentState, monitor: &MonitorKey) -> Vec<Action> {
+    let label = monitor_label(monitor);
+    if let Some(id) = assignment_for(state, monitor) {
+        library::set_missing(&mut state.config.library, id);
+    }
+    state.renderers.retain(|renderer| renderer.monitor != label);
+    state.metrics.remove(&label);
+    state.applied.remove(&label);
+    state.policies.remove(&label);
+    state.retry_at.remove(&label);
+    let mut actions = vec![
+        Action::StopRenderer(monitor.clone()),
+        Action::Persist,
+        Action::Log(format!("wallpaper on {label} is missing; renderer stopped")),
+    ];
+    actions.push(Action::Broadcast(vec![Event::State(state.to_dto())]));
+    actions
 }
 
 fn handle_imported(
@@ -276,6 +310,7 @@ fn handle_exit(
     let mut actions = vec![Action::StopRenderer(monitor.clone())];
     state.renderers.retain(|renderer| renderer.monitor != label);
     state.metrics.remove(&label);
+    state.applied.remove(&label);
 
     if classify(code) {
         state.policies.remove(&label);
@@ -317,6 +352,7 @@ fn handle_exit(
     match next_delay(policy, now) {
         Some(delay) => {
             state.retry_at.insert(label.clone(), now + delay);
+            actions.push(Action::Persist);
             state.renderers.push(RendererStatusDto {
                 monitor: label.clone(),
                 state: RendererStateDto::Stopped,
@@ -360,13 +396,13 @@ fn tick(state: &mut AgentState, now: Instant) -> Vec<Action> {
     let mut actions = Vec::new();
     for label in due {
         state.retry_at.remove(&label);
-        actions.extend(reconcile(state, Some(&label)));
+        actions.extend(reconcile(state, Some(&label), now));
     }
     actions
 }
 
 /// Diff the planned renderer set against the live one.
-fn reconcile(state: &mut AgentState, only: Option<&str>) -> Vec<Action> {
+fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Action> {
     let planned: Vec<DesiredRenderer> = plan(
         &state.config.settings,
         &state.monitors,
@@ -398,11 +434,17 @@ fn reconcile(state: &mut AgentState, only: Option<&str>) -> Vec<Action> {
         state.renderers.retain(|renderer| renderer.monitor != label);
         state.retry_at.remove(&label);
         state.policies.remove(&label);
+        state.metrics.remove(&label);
+        state.applied.remove(&label);
     }
 
     if state.paused {
         return actions;
     }
+
+    // What a renderer must match right now; a change here restarts it.
+    let fps = state.config.settings.fps_cap;
+    let fit = state.config.settings.fit;
 
     let mut specs = Vec::new();
     for entry in &planned {
@@ -412,17 +454,43 @@ fn reconcile(state: &mut AgentState, only: Option<&str>) -> Vec<Action> {
             if state.renderers.iter().any(|renderer| renderer.monitor == label) {
                 actions.push(Action::StopRenderer(key_for_label(state, &label)));
                 state.renderers.retain(|renderer| renderer.monitor != label);
+                state.metrics.remove(&label);
+                state.applied.remove(&label);
             }
             continue;
         };
-        let already = state.renderers.iter().any(|renderer| {
+        let desired = AppliedSpec {
+            path: path.clone(),
+            rect: entry.rect,
+            fps,
+            fit,
+        };
+        let running = state.renderers.iter().any(|renderer| {
             renderer.monitor == label
                 && matches!(
                     renderer.state,
                     RendererStateDto::Starting | RendererStateDto::Running
                 )
         });
-        if already {
+        if running {
+            if state.applied.get(&label) == Some(&desired) {
+                continue;
+            }
+            // Wallpaper / geometry / fps / fit changed: restart this renderer.
+            actions.push(Action::StopRenderer(key_for_label(state, &label)));
+            state.renderers.retain(|renderer| renderer.monitor != label);
+            state.metrics.remove(&label);
+            state.applied.remove(&label);
+        } else if state
+            .renderers
+            .iter()
+            .any(|renderer| renderer.monitor == label && renderer.state == RendererStateDto::GaveUp)
+        {
+            // A give-up is terminal until the user changes something for it.
+            continue;
+        }
+        if state.retry_at.get(&label).is_some_and(|at| *at > now) {
+            // Never restart before the backoff has elapsed.
             continue;
         }
         let instance = format!("{}-{}", sanitize(&label), Uuid::new_v4().simple());
@@ -443,6 +511,7 @@ fn reconcile(state: &mut AgentState, only: Option<&str>) -> Vec<Action> {
             },
         );
         state.retry_at.remove(&label);
+        state.applied.insert(label.clone(), desired);
     }
     if !specs.is_empty() {
         actions.push(Action::StartRenderers(specs));
@@ -461,12 +530,38 @@ fn upsert_status(state: &mut AgentState, status: RendererStatusDto) {
     }
 }
 
-fn assignment_for(state: &AgentState, monitor: &MonitorKey) -> Option<Uuid> {
+/// The file a monitor's renderer should be playing, if it has one.
+pub fn wallpaper_path_for(state: &AgentState, monitor: &MonitorKey) -> Option<PathBuf> {
+    let id = assignment_for(state, monitor)?;
+    library::find(&state.config.library, id).map(|wallpaper| wallpaper.path.clone())
+}
+
+/// Two identical panels share an EDID; those are told apart by device name,
+/// matching what `desired::plan` does when it resolves assignments.
+fn same_monitor(monitors: &[MonitorDto], a: &MonitorKey, b: &MonitorKey) -> bool {
+    if is_ambiguous_edid(monitors, b) {
+        a.device_name == b.device_name
+    } else {
+        a.matches(b)
+    }
+}
+
+fn is_ambiguous_edid(monitors: &[MonitorDto], target: &MonitorKey) -> bool {
+    target.edid.is_some_and(|edid| {
+        monitors
+            .iter()
+            .filter(|monitor| monitor.key.edid == Some(edid))
+            .count()
+            > 1
+    })
+}
+
+pub fn assignment_for(state: &AgentState, monitor: &MonitorKey) -> Option<Uuid> {
     state
         .config
         .assignments
         .iter()
-        .find(|assignment| assignment.monitor.matches(monitor))
+        .find(|assignment| same_monitor(&state.monitors, &assignment.monitor, monitor))
         .and_then(|assignment| assignment.wallpaper)
         .or_else(|| {
             state
@@ -510,6 +605,7 @@ fn sanitize(label: &str) -> String {
 mod tests {
     use super::{Action, AgentState, Command, StartSpec, apply, crash_count};
     use crate::desired::Rect;
+    use crate::state::monitor_label;
     use bim_core::config_store::{
         AppConfig, Assignment, SCHEMA_VERSION, SpanSettings,
     };
@@ -924,7 +1020,286 @@ mod tests {
             "the renderer showing the removed file must stop"
         );
     }
+
+    // --- review fixes: changed specs restart, backoff gates, duplicate EDID ---
+
+    fn started_monitors(state: &mut AgentState) {
+        let _ = apply(
+            state,
+            Command::MonitorsChanged(vec![mon("D1", 0), mon("D2", 1920)]),
+        );
+        // Simulate renderers that are actually up.
+        for renderer in state.renderers.iter_mut() {
+            renderer.state = RendererStateDto::Running;
+            renderer.pid = Some(1);
+        }
+    }
+
+    fn pipe(request: Request, state: &mut AgentState) -> Vec<Action> {
+        let (tx, _rx) = reply_pair();
+        apply(state, Command::FromPipe { request, reply: tx })
+    }
+
+    #[test]
+    fn assigning_a_different_wallpaper_restarts_that_monitor() {
+        let mut state = state_two_monitors();
+        started_monitors(&mut state);
+        let second = state.config.library[1].id;
+
+        let actions = pipe(
+            Request::Assign { monitor: key("D1"), wallpaper: Some(second) },
+            &mut state,
+        );
+
+        let specs = started(&actions).expect("a changed assignment must restart the renderer");
+        assert_eq!(specs.len(), 1, "only the changed monitor restarts");
+        assert_eq!(specs[0].monitor.device_name, "D1");
+        assert!(specs[0].path.ends_with("b.mp4"), "got {:?}", specs[0].path);
+        assert!(actions.iter().any(|a| matches!(a, Action::StopRenderer(_))));
+        assert!(
+            !actions.iter().any(|a| matches!(a, Action::StopRenderer(m) if monitor_label(m) == "D2")),
+            "an untouched monitor must keep playing"
+        );
+    }
+
+    #[test]
+    fn re_assigning_the_same_wallpaper_does_not_restart() {
+        let mut state = state_two_monitors();
+        started_monitors(&mut state);
+        let first = state.config.library[0].id;
+
+        let actions = pipe(
+            Request::Assign { monitor: key("D1"), wallpaper: Some(first) },
+            &mut state,
+        );
+        assert!(started(&actions).is_none(), "nothing changed, nothing restarts");
+    }
+
+    #[test]
+    fn changing_fit_restarts_every_renderer() {
+        let mut state = state_two_monitors();
+        started_monitors(&mut state);
+
+        let actions = pipe(
+            Request::SetSettings {
+                settings: Settings {
+                    fit: bim_core::Fit::Contain,
+                    ..Settings::default()
+                },
+            },
+            &mut state,
+        );
+
+        assert_eq!(started(&actions).map(|s| s.len()), Some(2));
+    }
+
+    #[test]
+    fn changing_fps_restarts_every_renderer() {
+        let mut state = state_two_monitors();
+        started_monitors(&mut state);
+
+        let actions = pipe(
+            Request::SetSettings {
+                settings: Settings {
+                    fps_cap: bim_core::types::FpsCap::Fps60,
+                    ..Settings::default()
+                },
+            },
+            &mut state,
+        );
+
+        assert_eq!(started(&actions).map(|s| s.len()), Some(2));
+    }
+
+    #[test]
+    fn unrelated_settings_change_keeps_renderers_running() {
+        let mut state = state_two_monitors();
+        started_monitors(&mut state);
+
+        let actions = pipe(
+            Request::SetSettings {
+                settings: Settings {
+                    pause_on_battery: false,
+                    ..Settings::default()
+                },
+            },
+            &mut state,
+        );
+        assert!(started(&actions).is_none());
+        assert!(!actions.iter().any(|a| matches!(a, Action::StopRenderer(_))));
+    }
+
+    #[test]
+    fn monitor_rect_change_restarts_the_renderer() {
+        let mut state = state_two_monitors();
+        started_monitors(&mut state);
+
+        let actions = apply(
+            &mut state,
+            Command::MonitorsChanged(vec![mon("D1", 0), mon("D2", 2560)]),
+        );
+
+        let specs = started(&actions).expect("a moved monitor restarts its renderer");
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].monitor.device_name, "D2");
+        assert_eq!(specs[0].rect.x, 2560);
+    }
+
+    #[test]
+    fn resume_reconciles_changes_made_while_paused() {
+        let mut state = state_two_monitors();
+        state.paused = true;
+
+        let actions = apply(
+            &mut state,
+            Command::MonitorsChanged(vec![mon("D1", 0), mon("D2", 1920)]),
+        );
+        assert!(started(&actions).is_none(), "paused agents start nothing");
+
+        let actions = pipe(Request::Resume, &mut state);
+        assert_eq!(started(&actions).map(|s| s.len()), Some(2), "resume re-applies the plan");
+        assert!(!state.paused);
+    }
+
+    #[test]
+    fn config_changes_do_not_bypass_backoff() {
+        let mut state = state_two_monitors();
+        state.monitors = vec![mon("D1", 0)];
+        let t0 = Instant::now();
+        state.renderers = vec![status("D1")];
+        apply(
+            &mut state,
+            Command::RendererExited { monitor: key("D1"), code: Some(2), now: t0 },
+        );
+        assert_eq!(state.renderers[0].state, RendererStateDto::Stopped);
+        // Waiting for the backoff timer; make sure the margin cannot expire.
+        state.retry_at.insert("D1".to_string(), t0 + Duration::from_secs(3600));
+
+        let actions = pipe(Request::SetSettings { settings: Settings::default() }, &mut state);
+        assert!(started(&actions).is_none(), "backoff must gate config changes");
+
+        let due = apply(&mut state, Command::Tick { now: t0 + Duration::from_secs(7200) });
+        assert!(started(&due).is_some(), "after the delay the retry may start");
+    }
+
+    #[test]
+    fn gave_up_monitor_is_not_restarted_by_a_config_change() {
+        let mut state = state_two_monitors();
+        state.monitors = vec![mon("D1", 0)];
+        state.renderers = vec![RendererStatusDto {
+            state: RendererStateDto::GaveUp,
+            ..status("D1")
+        }];
+
+        let actions = pipe(Request::SetSettings { settings: Settings::default() }, &mut state);
+        assert!(started(&actions).is_none());
+    }
+
+    fn key_edid(name: &str, edid: u32) -> MonitorKey {
+        MonitorKey {
+            edid: Some(bim_core::monitor::EdidId { manufacturer: 1, product: 1, serial: edid }),
+            device_id: None,
+            device_name: name.to_string(),
+            adapter_luid: 0,
+        }
+    }
+
+    fn mon_edid(name: &str, x: i32, edid: u32) -> MonitorDto {
+        MonitorDto {
+            key: key_edid(name, edid),
+            x,
+            y: 0,
+            w: 1920,
+            h: 1080,
+            dpi: 96,
+        }
+    }
+
+    fn duplicate_edid_state() -> AgentState {
+        let a = wallpaper("a");
+        let b = wallpaper("b");
+        let mut state = AgentState::with_config(AppConfig {
+            schema: SCHEMA_VERSION,
+            settings: Settings::default(),
+            library: vec![a.clone(), b.clone()],
+            assignments: vec![
+                Assignment { monitor: key_edid("D1", 7), wallpaper: Some(a.id) },
+                Assignment { monitor: key_edid("D2", 7), wallpaper: Some(b.id) },
+            ],
+            spanning: SpanSettings::default(),
+        });
+        state.monitors = vec![mon_edid("D1", 0, 7), mon_edid("D2", 1920, 7)];
+        state
+    }
+
+    #[test]
+    fn duplicate_edid_assign_targets_only_the_named_monitor() {
+        let mut state = duplicate_edid_state();
+        let a = state.config.library[0].id;
+        let b = state.config.library[1].id;
+
+        let actions = pipe(
+            Request::Assign { monitor: key_edid("D2", 7), wallpaper: Some(a) },
+            &mut state,
+        );
+
+        let d1 = state
+            .config
+            .assignments
+            .iter()
+            .find(|assignment| assignment.monitor.device_name == "D1")
+            .expect("D1 kept its assignment");
+        let d2 = state
+            .config
+            .assignments
+            .iter()
+            .find(|assignment| assignment.monitor.device_name == "D2")
+            .expect("D2 kept its assignment");
+        assert_eq!(d1.wallpaper, Some(a), "an identical panel must not be overwritten");
+        assert_eq!(d2.wallpaper, Some(a));
+        assert_ne!(d1.wallpaper, Some(b));
+        assert!(actions.iter().any(|a| matches!(a, Action::Persist)));
+    }
+
+    #[test]
+    fn duplicate_edid_crash_counts_the_right_wallpaper() {
+        let mut state = duplicate_edid_state();
+        state.renderers = vec![RendererStatusDto {
+            monitor: "D2".to_string(),
+            ..status("D2")
+        }];
+
+        apply(
+            &mut state,
+            Command::RendererExited { monitor: key_edid("D2", 7), code: Some(2), now: Instant::now() },
+        );
+
+        assert_eq!(state.config.library[0].crash_count, 0, "the other panel's wallpaper is untouched");
+        assert_eq!(state.config.library[1].crash_count, 1);
+    }
+
+    #[test]
+    fn missing_file_stops_the_renderer_without_counting_a_crash() {
+        let mut state = state_two_monitors();
+        state.monitors = vec![mon("D1", 0)];
+        state.renderers = vec![status("D1")];
+        let id = state.config.library[0].id;
+
+        let actions = apply(&mut state, Command::MissingFile { monitor: key("D1") });
+
+        assert!(state.config.library[0].missing, "the wallpaper is marked missing");
+        assert_eq!(state.config.library[0].crash_count, 0, "a missing file is not a crash");
+        assert!(state.config.library[0].id == id);
+        assert!(!state.renderers.iter().any(|r| r.monitor == "D1"));
+        assert!(actions.iter().any(|a| matches!(a, Action::StopRenderer(_))));
+        assert!(actions.iter().any(|a| matches!(a, Action::Persist)));
+        // And it must not come back on the next reconcile.
+        let restart = pipe(Request::SetSettings { settings: Settings::default() }, &mut state);
+        assert!(started(&restart).is_none(), "a missing file is not playable");
+    }
 }
+
+
 
 
 

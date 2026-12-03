@@ -17,12 +17,20 @@ pub struct Args {
     pub pause_event: Option<String>,
     /// Pause when a fullscreen game is detected (agent normally drives this).
     pub respect_pause_policy: bool,
+    /// Pause while on battery (agent passes the saved setting).
+    pub pause_on_battery: bool,
+    /// Pause while a fullscreen game/presentation runs.
+    pub pause_on_fullscreen: bool,
+    /// Pause while the session is locked.
+    pub pause_on_lock: bool,
     #[cfg(feature = "simulate-device-loss")]
     pub simulate_device_loss: bool,
 }
 
 pub const USAGE: &str = "renderer --file <video> [--fps 30|60] [--fit cover|contain|stretch|original] \
-[--duration <secs>] [--pipe <name>] [--rect x,y,w,h] [--pause-event <name>] [--unmute] [--no-pause-policy]";
+[--duration <secs>] [--pipe <name>] [--rect x,y,w,h] [--pause-event <name>] [--unmute] [--no-pause-policy] \
+[--pause-on-battery|--no-pause-on-battery] [--pause-on-fullscreen|--no-pause-on-fullscreen] \
+[--pause-on-lock|--no-pause-on-lock]";
 
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut file: Option<PathBuf> = None;
@@ -34,6 +42,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut rect = None;
     let mut pause_event = None;
     let mut respect_pause_policy = true;
+    let mut pause_on_battery = true;
+    let mut pause_on_fullscreen = true;
+    let mut pause_on_lock = true;
     #[cfg(feature = "simulate-device-loss")]
     let mut simulate_device_loss = false;
 
@@ -70,6 +81,12 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--pause-event" => pause_event = Some(value("--pause-event")?),
             "--unmute" => muted = false,
             "--no-pause-policy" => respect_pause_policy = false,
+            "--pause-on-battery" => pause_on_battery = true,
+            "--no-pause-on-battery" => pause_on_battery = false,
+            "--pause-on-fullscreen" => pause_on_fullscreen = true,
+            "--no-pause-on-fullscreen" => pause_on_fullscreen = false,
+            "--pause-on-lock" => pause_on_lock = true,
+            "--no-pause-on-lock" => pause_on_lock = false,
             #[cfg(feature = "simulate-device-loss")]
             "--simulate-device-loss" => simulate_device_loss = true,
             "--help" | "-h" => return Err(USAGE.to_string()),
@@ -88,6 +105,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         rect,
         pause_event,
         respect_pause_policy,
+        pause_on_battery,
+        pause_on_fullscreen,
+        pause_on_lock,
         #[cfg(feature = "simulate-device-loss")]
         simulate_device_loss,
     })
@@ -173,6 +193,26 @@ mod tests {
         .expect("parse");
         assert_eq!(parsed.rect, Some((-1080, 0, 1080, 1920)));
         assert_eq!(parsed.pause_event.as_deref(), Some(r"Local\bim-pause-x"));
+    }
+
+    #[test]
+    fn pause_settings_default_to_on_and_can_be_disabled() {
+        let parsed = parse(args(&["--file", "a.mp4"])).expect("parse");
+        assert!(parsed.pause_on_battery);
+        assert!(parsed.pause_on_fullscreen);
+        assert!(parsed.pause_on_lock);
+
+        let parsed = parse(args(&[
+            "--file",
+            "a.mp4",
+            "--no-pause-on-battery",
+            "--no-pause-on-fullscreen",
+            "--no-pause-on-lock",
+        ]))
+        .expect("parse");
+        assert!(!parsed.pause_on_battery);
+        assert!(!parsed.pause_on_fullscreen);
+        assert!(!parsed.pause_on_lock);
     }
 
     #[test]
