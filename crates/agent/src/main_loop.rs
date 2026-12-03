@@ -6,6 +6,7 @@ use crate::job::{KillJob, create_kill_job};
 use crate::spawn::{Child, SpawnRequest, spawn_renderer};
 use crate::state::{AgentState, monitor_label};
 use crate::tray::Tray;
+use crate::{autostart, single_instance};
 use bim_core::config_store::ConfigStore;
 use bim_core::fit::Fit;
 use bim_core::library::{self, FfmpegTools};
@@ -25,9 +26,23 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
     let log_path = agent_log_path();
     log(&log_path, "agent start");
 
+    // One agent per session. The handle stays alive for the whole run.
+    let Some(_mutex) = single_instance::acquire(ipc_server::session_id()) else {
+        log(&log_path, "another agent already owns this session; exiting");
+        return 0;
+    };
+
     let (state, warning) = AgentState::load(&cfg_dir);
     if let Some(warning) = warning {
         log(&log_path, &warning);
+    }
+
+    // Keep the Run entry in sync with the saved setting.
+    let want_autostart = state.config.settings.start_with_windows;
+    if autostart::is_enabled() != want_autostart {
+        if let Err(error) = autostart::set_enabled(&agent_exe, want_autostart) {
+            log(&log_path, &format!("cannot update autostart: {error}"));
+        }
     }
 
     let (tx, rx) = channel::<Command>();

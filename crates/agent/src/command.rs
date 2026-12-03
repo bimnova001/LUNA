@@ -291,6 +291,13 @@ fn handle_exit(
     if blacklisted {
         state.policies.remove(&label);
         state.retry_at.remove(&label);
+        state.renderers.push(RendererStatusDto {
+            monitor: label.clone(),
+            state: RendererStateDto::Stopped,
+            pid: None,
+            attempt,
+            blacklisted: true,
+        });
         actions.push(Action::Persist);
         actions.push(Action::Log(format!(
             "wallpaper on {label} blacklisted after {BLACKLIST_AFTER} crashes"
@@ -650,6 +657,14 @@ mod tests {
             "third crash must blacklist the file"
         );
         assert_eq!(state.config.library[0].crash_count, 3);
+        let entry = state
+            .renderers
+            .iter()
+            .find(|renderer| renderer.monitor == "D1")
+            .expect("a blacklisted monitor keeps a status so the GUI can show it");
+        assert!(entry.blacklisted, "the status must carry the blacklist flag");
+        assert_eq!(entry.state, RendererStateDto::Stopped);
+        assert_eq!(entry.pid, None, "a blacklisted monitor runs nothing");
 
         let actions = apply(
             &mut state,
