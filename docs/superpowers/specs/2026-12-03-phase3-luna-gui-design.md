@@ -153,7 +153,7 @@ phase, without a big-bang rename.
 - Keeper spawned by nobody today (`bim_keeper` doc says "GUI starts keeper", smoke script does).
 - `SetSpanning` currently `settings.spanning = wallpaper.is_some()` (coupled); decoupled under v3.
 - `portable` = `BIM_CONFIG_DIR.is_some()`; `keep_agent_alive` default `true`.
-- Agent tray currently hardcoded Thai; tooltip `LUNA` (was `BIM Wallpaper`, now `LUNA`).
+- Agent tray currently hardcoded Thai; tooltip `LUNA`.
 - README status/PROTOCOL/event/keeper wording to update when plan lands. `PROTOCOL_VERSION` → 3.
 
 ## 9. Phase-3 sizing
