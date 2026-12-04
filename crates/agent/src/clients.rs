@@ -19,10 +19,19 @@ impl ClientRegistry {
         self.sinks.len() - 1
     }
 
+    /// Remove a subscribed connection by its `register` id.
+    pub fn unregister(&mut self, id: usize) {
+        if id < self.sinks.len() {
+            self.sinks.remove(id);
+        }
+    }
+
     /// Forward `events` to every live subscriber; drop subscribers whose
     /// channel is disconnected (client gone). Returns how many remain.
     pub fn broadcast(&mut self, events: &[Event]) -> usize {
-        self.sinks.retain(|sink| events.iter().all(|event| sink.send(event.clone()).is_ok()));
+        // Prune disconnected + on any send failure, even when `events` is empty.
+        self.sinks
+            .retain(|sink| events.iter().all(|event| sink.send(event.clone()).is_ok()));
         self.sinks.len()
     }
 
@@ -63,3 +72,4 @@ mod tests {
         assert!(rb.try_recv().is_ok());
     }
 }
+

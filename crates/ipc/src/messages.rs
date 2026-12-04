@@ -1,4 +1,4 @@
-//! Message payloads exchanged over the pipe (protocol v2).
+//! Message payloads exchanged over the pipe (protocol v3).
 
 use bim_core::config_store::{Assignment, SpanSettings};
 use bim_core::monitor::MonitorKey;
@@ -197,5 +197,7 @@ mod tests {
         assert!(state.library.is_empty());
     }
 }
+
+
 
 
