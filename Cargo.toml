@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/agent", "crates/core", "crates/ipc", "crates/keeper", "crates/renderer", "crates/testkit", "crates/win"]
+members = ["crates/agent", "crates/core", "crates/gui", "crates/ipc", "crates/keeper", "crates/renderer", "crates/testkit", "crates/win"]
 
 [workspace.package]
 version = "0.1.0"
@@ -58,6 +58,7 @@ unused_dependencies = "allow"
 panic = "abort"
 lto = "thin"
 codegen-units = 1
+
 
 
 

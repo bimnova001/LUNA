@@ -4,3 +4,7 @@
 *.log
 *.bak
 .superpowers/
+node_modules/
+dist/
+ui/dist/
+*.tsbuildinfo

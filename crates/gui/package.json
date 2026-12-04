@@ -1,0 +1,20 @@
+{
+  "name": "luna-gui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev ui",
+    "build": "vite build ui",
+    "preview": "vite preview ui"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/cli": "^2",
+    "svelte": "^5",
+    "vite": "^6",
+    "typescript": "^5"
+  }
+}
+
