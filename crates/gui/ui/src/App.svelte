@@ -60,6 +60,17 @@
     await refresh();
   }
   async function setLanguage(l: Lang) { await setSetting("language", l); }
+  async function recoverWallpaperFor(monitorLabel: string) {
+    // resolve which wallpaper that renderer is playing (incl. spanning)
+    let id: string | null = null;
+    if (spanning && (spanningWallpaper as string | null)) id = spanningWallpaper as string;
+    if (!id) {
+      const m = monitors.find((x: any) => labelOf(x) === monitorLabel);
+      if (m) id = assignedFor(m);
+    }
+    if (id) await recover(id);
+    await refresh();
+  }
   async function recover(id: string) {
     await request({ Recover: { id } });
     await refresh();
@@ -197,6 +208,9 @@
           <li>
             {(r as any).monitor} — {(r as any).state} pid={(r as any).pid ?? "-"} attempt={(r as any).attempt}
             {#if (r as any).blacklisted}<span class="badge warn">blacklisted</span>{/if}
+            {#if (r as any).state === "GaveUp" || (r as any).state === "Stopped" || (r as any).blacklisted}
+              <button onclick={() => recoverWallpaperFor((r as any).monitor)}>{t(lang, "status.recover")}</button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -225,5 +239,10 @@
   .form { display: grid; gap: 8px; }
   .logs { white-space: pre-wrap; font-size: 11px; max-height: 50vh; overflow: auto; background: #fff; padding: 8px; border-radius: 8px; }
 </style>
+
+
+
+
+
 
 
