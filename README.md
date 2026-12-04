@@ -51,7 +51,7 @@ to crash, leak memory, or pop up a dialog.**
 
 ## Screenshot
 
-_Coming with the Phase 3 GUI._ The current build ships a working tray-only agent.
+gui.exe LUNA (Tauri 2) ships in Phase 3.
 
 ## Download & install
 
@@ -172,3 +172,5 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 [MIT](LICENSE) © 2026 BIM Nova. libmpv is a separate library under its own license — release
 builds **must** use an LGPLv2.1+ libmpv build; the `fetch-mpv.ps1` dev script currently pulls a
 GPL build for local testing only.
+
+

@@ -1,3 +1,5 @@
+#![windows_subsystem = "windows"]
+
 //! LUNA gui.exe: Tauri 2 shell around the agent IPC; no authoritative state.
 
 mod agent;
@@ -63,3 +65,4 @@ async fn agent_hello() -> Result<serde_json::Value, String> {
         .map_err(|e| e.to_string())?;
     serde_json::to_value(event).map_err(|e| e.to_string())
 }
+
