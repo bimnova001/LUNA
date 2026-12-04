@@ -431,6 +431,15 @@ fn handle_exit(
                 attempt,
                 blacklisted: false,
             });
+            // A subscribed client must learn `GaveUp` without re-polling.
+            actions.push(Action::Persist);
+            actions.push(Action::Broadcast(vec![Event::RendererCrashed {
+                monitor: label.clone(),
+                attempt,
+                blacklisted: false,
+            }]));
+            let dto = state.to_dto();
+            actions.push(Action::Broadcast(vec![Event::StateChanged(dto)]));
             actions.push(Action::Log(format!(
                 "renderer on {label} gave up after 5 restarts in 10 minutes"
             )));

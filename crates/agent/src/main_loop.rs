@@ -375,8 +375,6 @@ impl Runtime {
         for label in labels {
             self.stop(&label);
         }
-        // Order: stop renderers -> drop pipe -> stop keeper -> exit.
-        self.stop_keeper();
         log(&self.log_path, "agent stop");
     }
 
@@ -555,6 +553,8 @@ fn log(path: &Path, message: &str) {
         .unwrap_or(0);
     bim_core::logfile::append(path, &format!("{stamp} {message}"));
 }
+
+
 
 
 

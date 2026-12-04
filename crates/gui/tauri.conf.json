@@ -23,7 +23,7 @@
         "decorations": true
       }
     ],
-    "security": { "csp": null },
+    "security": { "csp": null, "capabilities": ["default"] },
     "withGlobalTauri": false
   },
   "bundle": {
@@ -36,5 +36,6 @@
     ]
   }
 }
+
 
 

@@ -39,22 +39,21 @@ export async function refresh(): Promise<void> {
 }
 
 export async function startPush(): Promise<void> {
-  await refresh();
-  // protocol-3 pushed events (dedicated subscription in gui.exe Rust)
-  for (const name of [
-    "agent://state-changed",
-    "agent://monitor-changed",
-    "agent://renderer-crashed",
-    "agent://metrics",
-  ]) {
-    await listen(name, async () => {
-      if (name === "agent://state-changed") {
-        // event payload also carries state; simplest robust: refetch
-      }
-      await refresh();
-    });
+  try {
+    await refresh();
+    // protocol-3 pushed events (dedicated subscription in gui.exe Rust)
+    for (const name of [
+      "agent://state-changed",
+      "agent://monitor-changed",
+      "agent://renderer-crashed",
+      "agent://metrics",
+    ]) {
+      await listen(name, async () => { await refresh(); });
+    }
+    await listen("agent://connected", () => { connected.set(true); refresh(); });
+    await listen("agent://disconnected", () => { connected.set(false); });
+  } catch (e) {
+    // push unavailable; manual refresh still works
+    connected.set(false);
   }
-  await listen("agent://connected", () => { connected.set(true); refresh(); });
-  await listen("agent://disconnected", () => { connected.set(false); });
 }
-
