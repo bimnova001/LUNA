@@ -19,6 +19,7 @@
   let spanning = $derived(!!($agentState?.settings as any)?.spanning);
   let paused = $derived(!!$agentState?.paused);
   let logs = $state<string[]>([]);
+  let metrics = $state<any[]>([]);
   let pickMonitor = $state<string>("");
   let pickSpan = $state<string>("");
 
@@ -89,6 +90,11 @@
   async function pauseResume(p: boolean) {
     await request(p ? "Pause" : "Resume");
     await refresh();
+  }
+  async function loadMetrics() {
+    const ev = await request("GetMetrics");
+    const m = (ev as any)?.Metrics ?? (ev as any)?.metrics ?? [];
+    metrics = Array.isArray(m) ? m : [];
   }
   async function loadLogs() {
     const ev = await request({ GetLogs: { tail_lines: 200 } });
@@ -213,7 +219,21 @@
     {:else if tab === "status"}
       <div class="row">
         <button onclick={() => pauseResume(!paused)}>{paused ? t(lang, "status.resume") : t(lang, "status.pause")}</button>
+        <button onclick={loadMetrics}>{t(lang, "logs.refresh")}</button>
       </div>
+      {#if metrics.length}
+        <h3>{t(lang, "status.running")} / metrics</h3>
+        <ul>
+          {#each metrics as m}
+            <li>
+              {(m as any).monitor} — fps={((m as any).snapshot?.fps ?? 0).toFixed(1)}
+              RSS={Math.round(((m as any).snapshot?.rss_bytes ?? 0) / 1048576)}MB
+              VRAM={Math.round(((m as any).snapshot?.vram_bytes ?? 0) / 1048576)}MB
+              t={((m as any).snapshot?.uptime_secs ?? 0)}s
+            </li>
+          {/each}
+        </ul>
+      {/if}
       <ul>
         {#each renderers as r}
           <li>
@@ -250,6 +270,7 @@
   .form { display: grid; gap: 8px; }
   .logs { white-space: pre-wrap; font-size: 11px; max-height: 50vh; overflow: auto; background: #fff; padding: 8px; border-radius: 8px; }
 </style>
+
 
 
 
