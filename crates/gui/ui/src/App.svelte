@@ -33,11 +33,22 @@
   }
 
   async function importVideos() {
-    // Tauri dialog/file picking is wired by the user's environment; a path list
-    // is accepted here to stay headless-friendly. See Settings/README.
-    const raw = window.prompt(t(lang, "wallpapers.import") + " (paths, comma-separated)");
-    if (!raw) return;
-    const paths = raw.split(",").map((s) => s.trim()).filter(Boolean);
+    // Real file picker (Tauri dialog) + drag-drop via @tauri-apps/plugin-dialog.
+    let paths: string[] = [];
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({
+        multiple: true,
+        title: t(lang, "wallpapers.import"),
+        filters: [{ name: "Video", extensions: ["mp4", "mkv", "webm", "mov", "m4v", "avi"] }],
+      });
+      if (Array.isArray(picked)) paths = picked as string[];
+      else if (typeof picked === "string") paths = [picked];
+    } catch (e) {
+      // fall back to headless path list if dialog unavailable
+      const raw = window.prompt(t(lang, "wallpapers.import") + " (paths, comma-separated)");
+      paths = raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+    }
     if (paths.length === 0) return;
     await request({ ImportVideos: { paths } });
     await refresh();
@@ -239,6 +250,7 @@
   .form { display: grid; gap: 8px; }
   .logs { white-space: pre-wrap; font-size: 11px; max-height: 50vh; overflow: auto; background: #fff; padding: 8px; border-radius: 8px; }
 </style>
+
 
 
 

@@ -22,7 +22,7 @@ fn main() {
 }
 
 fn run(_log_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
-    tauri::Builder::default()
+    tauri::Builder::default().plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // protocol-3 push on a dedicated subscription thread.
             let handle = app.handle().clone();
@@ -65,4 +65,5 @@ async fn agent_hello() -> Result<serde_json::Value, String> {
         .map_err(|e| e.to_string())?;
     serde_json::to_value(event).map_err(|e| e.to_string())
 }
+
 
