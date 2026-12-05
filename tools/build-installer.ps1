@@ -1,0 +1,88 @@
+param(
+    [string]$Triple = "x86_64-pc-windows-msvc",
+    [string]$MpvDir = "",      # directory containing libmpv-2.dll (LGPLv2.1+ release build; dev GPL only for local testing)
+    [string]$FfmpegDir = "C:\ffmpeg\bin",
+    [switch]$SkipMpv,          # build GUI-only shell without bundling libmpv (NOT production)
+    [switch]$DevGpl            # allow shipping the sandbox GPL libmpv for LOCAL testing; NEVER publish
+)
+
+# LUNA production installer (option A): bundle agent + renderer + keeper +
+# libmpv-2.dll + ffmpeg + licenses as a single Tauri MSI/NSIS.
+# Perf is unchanged: same binaries; no renderer/agent changes.
+#
+# Honest blockers this script does NOT fake:
+#   - libmpv-2.dll must be an LGPLv2.1+ build to publish. Sandbox has GPL shinchiro;
+#     pass -MpvDir to an LGPL build, or -SkipMpv/-DevGpl for local testing only.
+#   - `cargo tauri build` + installing/running the produced MSI/NSIS is NOT verified here.
+#   - `apply()` purity / no-second-keeper are out of scope.
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$gui = Join-Path $root "crates\gui"
+$binDir = Join-Path $gui "binaries"
+$resDir = Join-Path $gui "resources"
+New-Item -ItemType Directory -Force $binDir | Out-Null
+New-Item -ItemType Directory -Force $resDir | Out-Null
+
+# 1. release-build the sibling processes
+cargo build --release -p bim_agent -p bim_renderer -p bim_keeper
+
+# 2. stage sibling processes as Tauri externalBin (<name>-<triple>.exe)
+$rel = Join-Path $root "target\release"
+foreach ($name in @("agent", "renderer", "keeper")) {
+    $src = Join-Path $rel "$name.exe"
+    if (-not (Test-Path $src)) { throw "missing $src" }
+    Copy-Item $src (Join-Path $binDir "$name-$Triple.exe") -Force
+}
+
+# 3. stage libmpv + ffmpeg + licenses as resources
+$mpvCandidates = @()
+if ($MpvDir) { $mpvCandidates += $MpvDir }
+$mpvCandidates += @(
+    (Join-Path $root "vendor\mpv\dev"),
+    (Join-Path $rel ""),
+    (Join-Path $gui "binaries")
+)
+$mpvSrc = $null
+foreach ($c in $mpvCandidates) { if (Test-Path (Join-Path $c "libmpv-2.dll")) { $mpvSrc = Join-Path $c "libmpv-2.dll"; break } }
+
+if ($SkipMpv) {
+    Write-Warning "Skipping libmpv bundling (NOT production)."
+} elseif (-not $mpvSrc) {
+    throw "libmpv-2.dll not found. Pass -MpvDir <LGPLv2.1+ build> or -SkipMpv."
+} else {
+    Copy-Item $mpvSrc (Join-Path $resDir "libmpv-2.dll") -Force
+    if ($DevGpl -and -not $MpvDir) { Write-Warning "Bundling sandbox GPL libmpv for LOCAL testing; do NOT publish." }
+}
+
+foreach ($tool in @("ffmpeg.exe", "ffprobe.exe")) {
+    $src = Join-Path $FfmpegDir $tool
+    if (Test-Path $src) { Copy-Item $src (Join-Path $resDir $tool) -Force }
+    else { Write-Warning "$tool not found in $FfmpegDir; import-time thumbnails will fall back cleanly." }
+}
+Copy-Item (Join-Path $root "LICENSE") (Join-Path $resDir "LICENSE-LUNA") -Force -ErrorAction SilentlyContinue
+
+# 4. frontend + installer (production config: bundle sibling processes + mpv/ffmpeg)
+Set-Location $gui
+npm run build
+
+# generate tauri.production.json = base + externalBin + resources
+$base = Get-Content (Join-Path $gui "tauri.conf.json") -Raw | ConvertFrom-Json
+$base.bundle | Add-Member -NotePropertyName externalBin -NotePropertyValue @("binaries/agent", "binaries/renderer", "binaries/keeper") -Force
+$resources = @()
+if (Test-Path (Join-Path $resDir "libmpv-2.dll")) { $resources += "resources/libmpv-2.dll" }
+if (Test-Path (Join-Path $resDir "ffmpeg.exe")) { $resources += "resources/ffmpeg.exe" }
+if (Test-Path (Join-Path $resDir "ffprobe.exe")) { $resources += "resources/ffprobe.exe" }
+if (Test-Path (Join-Path $resDir "LICENSE-LUNA")) { $resources += "resources/LICENSE-LUNA" }
+$base.bundle | Add-Member -NotePropertyName resources -NotePropertyValue $resources -Force
+$base | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 (Join-Path $gui "tauri.production.json")
+
+npx @tauri-apps/cli build --config tauri.production.json
+
+Write-Host "artifacts:"
+Get-ChildItem (Join-Path $root "target\release\bundle") -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like "LUNA*" -or $_.Name -like "*.msi" -or $_.Name -like "*-setup.exe" } |
+    Select-Object -First 8 -ExpandProperty FullName
+
+Write-Host ""
+Write-Host "NOTE: verify by installing and launching on a clean machine; LGPLv2.1+ libmpv is required to publish; 'apply()' purity/no-second-keeper not part of this build."
