@@ -35,27 +35,37 @@ Describe 'Select-MpvAssetName' {
     }
 }
 
-Describe 'Test-MpvLgpl' {
+Describe 'Test-MpvLgplMarker' {
 
     It 'returns $false for a missing file' {
-        Test-MpvLgpl -Path (Join-Path $TestDrive 'nope.dll') | Should Be $false
+        Test-MpvLgplMarker -Path (Join-Path $TestDrive 'nope.dll') | Should Be $false
     }
 
     It 'returns $false when the binary is GNU GPL' {
         $f = Join-Path $TestDrive 'gpl.dll'
         [System.IO.File]::WriteAllText($f, 'GNU General Public License version 3')
-        Test-MpvLgpl -Path $f | Should Be $false
+        Test-MpvLgplMarker -Path $f | Should Be $false
     }
 
     It 'returns $false when there is no LGPL marker' {
         $f = Join-Path $TestDrive 'plain.dll'
         [System.IO.File]::WriteAllText($f, 'some random binary bytes')
-        Test-MpvLgpl -Path $f | Should Be $false
+        Test-MpvLgplMarker -Path $f | Should Be $false
     }
 
     It 'returns $true when LGPL marker present and GPL absent' {
         $f = Join-Path $TestDrive 'lgpl.dll'
         [System.IO.File]::WriteAllText($f, 'GNU Lesser General Public License version 2.1')
-        Test-MpvLgpl -Path $f | Should Be $true
+        Test-MpvLgplMarker -Path $f | Should Be $true
+    }
+
+    It 'is NOT a GPL gate: an mpv DLL carries LGPL text even in GPL builds (documented limitation)' {
+        # shinchiro GPL mpv-dev also contains `GNU Lesser General Public` and no `GNU General Public
+        # License`, and GPL-linked libs add no GPL full text -> scan cannot prove not-GPL.
+        # NOT-GPL relies on LGPL source asset (zhongfly mpv-dev-lgpl-*) + legal review.
+        $f = Join-Path $TestDrive 'mpv-like.dll'
+        [System.IO.File]::WriteAllText($f, 'mpv GNU Lesser General Public License 2.1; links libx264')
+        Test-MpvLgplMarker -Path $f | Should Be $true
+        (Get-Command Test-MpvLgplMarker).Name | Should Be 'Test-MpvLgplMarker'
     }
 }

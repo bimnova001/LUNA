@@ -5,7 +5,7 @@
 #
 # -Lgpl: ดาวน์โหลด libmpv แบบ LGPLv2.1+ (zhongfly/mpv-winbuild `mpv-dev-lgpl-x86_64-*.7z`;
 #        disable LGPL-incompatible packages; ffmpeg statically linked under LGPLv3)
-#        แล้ว verify ว่าไม่ใช่ GPL (best-effort) ก่อนคืน path; ส่ง -MpvDir <dir> ให้ tools/build-installer.ps1
+#        แล้ว best-effort marker-scan (NOT a GPL gate; NOT-GPL มาจาก LGPL source + legal review); ส่ง -MpvDir <dir> ให้ tools/build-installer.ps1
 #
 # ใช้: pwsh tools/fetch-mpv.ps1
 #      pwsh tools/fetch-mpv.ps1 -Tag 20261111
@@ -28,8 +28,11 @@ function Select-MpvAssetName {
     $Names | Where-Object { $_ -like $Pattern } | Sort-Object | Select-Object -First 1
 }
 
-# best-effort: ไฟล์มี marker LGPL และไม่มี marker GNU GPL; ไม่ใช่การตรวจ linkage เต็มรูปแบบ
-function Test-MpvLgpl {
+# BEST-EFFORT marker scan ONLY; NOT a GPL gate. mpv itself is LGPLv2.1+ so every mpv build
+# contains `GNU Lesser General Public`, and GPL-linked builds add GPL libraries without
+# embedding `GNU General Public License`. NOT-GPL is guaranteed only by the LGPL source
+# asset (zhongfly mpv-dev-lgpl-*) + legal review; this scan rejects only explicit GNU-GPL markers.
+function Test-MpvLgplMarker {
     param([string]$Path)
     if (-not (Test-Path $Path)) { return $false }
     $s = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::ASCII)
@@ -86,7 +89,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     if (-not (Test-Path $dll)) { throw "libmpv-2.dll not found after extraction" }
 
     if ($Lgpl) {
-        if (-not (Test-MpvLgpl -Path $dll)) {
+        if (-not (Test-MpvLgplMarker -Path $dll)) {
             throw "LGPL verification failed: $dll missing LGPL marker or contains GNU GPL marker; NOT shipping"
         }
         Write-Host "ok: $dll"

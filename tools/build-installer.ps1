@@ -12,9 +12,13 @@ param(
 #
 # Honest blockers this script does NOT fake:
 #   - libmpv-2.dll must be an LGPLv2.1+ build to publish. Sandbox has GPL shinchiro;
-#     pass -MpvDir to an LGPL build, or -SkipMpv/-DevGpl for local testing only.
-#   - `cargo tauri build` + installing/running the produced MSI/NSIS is NOT verified here.
-#   - `apply()` has no disk/IPC/child side effects (ApplyOut); `Instant::now`/`Uuid::new_v4` still called inside.`n#   - no-second-keeper-on-revival is implemented (named Local\bim-keeper-armed-<session>).
+#     pass -MpvDir to an LGPL build (e.g. `fetch-mpv.ps1 -Lgpl` -> vendor\mpv-lgpl\dev),
+#     or -SkipMpv/-DevGpl for local testing only.
+#   - LGPLv2.1+/no-GPL linkage is NOT auto-verifiable here; `fetch-mpv.ps1 -Lgpl`
+#     uses the documented LGPL source + best-effort marker scan; legal review required.
+#   - `cargo tauri build` + installing/running the produced MSI/NSIS on a clean machine is NOT verified here.
+#   - `apply()` has no disk/IPC/child side effects (ApplyOut); `Instant::now`/`Uuid::new_v4` still called inside.
+#   - no-second-keeper-on-revival is implemented (named Local\bim-keeper-armed-<session>).
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -85,4 +89,4 @@ Get-ChildItem (Join-Path $root "target\release\bundle") -Recurse -ErrorAction Si
     Select-Object -First 8 -ExpandProperty FullName
 
 Write-Host ""
-Write-Host "NOTE: verify by installing and launching on a clean machine; LGPLv2.1+ libmpv is required to publish; pply() has no I/O side effects (not 100% deterministic: Instant::now/Uuid::new_v4); no-second-keeper-on-revival implemented."
+Write-Host "NOTE: verify by installing and launching on a clean machine; LGPLv2.1+ libmpv is required to publish; `apply()` has no I/O side effects (not 100% deterministic: Instant::now/Uuid::new_v4); no-second-keeper-on-revival implemented; LGPL linkage NOT auto-verified."

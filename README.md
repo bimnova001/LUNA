@@ -62,9 +62,9 @@ installing and launching on a clean Windows machine before publishing.**
 Wallpapers are managed over IPC; `gui.exe` (LUNA, Tauri 2) ships in Phase 3.
 
 Requirements: **Windows 10 1903+ / Windows 11 (x86_64)**, `libmpv-2.dll` beside the executables
-(shipped build **must** vendor an **LGPLv2.1+** build; `pwsh tools/fetch-mpv.ps1 -Lgpl` fetches
-and best-effort verifies one; the default dev fetch grabs a GPL build — **do not** publish
-binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
+(shipped build **must** vendor an **LGPLv2.1+** build; `pwsh tools/fetch-mpv.ps1 -Lgpl` uses a documented
+LGPL source + best-effort marker scan, **not** proof of no-GPL linkage; the default dev fetch grabs a GPL
+build — **do not** publish binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
 WebView2 (Evergreen) for the GUI.
 
 ## Build
@@ -174,8 +174,9 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 ## License
 
 [MIT](LICENSE) © 2026 BIM Nova. libmpv is a separate library under its own license — release
-builds **must** use an LGPLv2.1+ libmpv build; `pwsh tools/fetch-mpv.ps1 -Lgpl` fetches and
-best-effort verifies an LGPLv2.1+ `libmpv-2.dll`, while the default `fetch-mpv.ps1` dev fetch pulls
+builds **must** use an LGPLv2.1+ libmpv build; `pwsh tools/fetch-mpv.ps1 -Lgpl` sources one from a
+documented LGPL release + best-effort marker scan (**not** proof of no-GPL linkage — verify + ship
+licenses + legal review); the default `fetch-mpv.ps1` dev fetch pulls
 a GPL build for local testing only.
 
 

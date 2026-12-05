@@ -1317,6 +1317,35 @@ mod tests {
     }
 
     #[test]
+    fn set_settings_invalid_patch_is_ignored_no_reset() {
+        let mut state = state_two_monitors();
+        state.config.settings.pause_on_battery = false;
+        state.config.settings.fit = bim_core::Fit::Contain;
+        let before = state.config.settings.clone();
+
+        for bad in [
+            serde_json::json!({ "fit": "not-a-fit" }),
+            serde_json::json!({ "fps_cap": "nope" }),
+            serde_json::json!({ "pause_on_battery": "yes" }),
+            serde_json::json!("not-an-object"),
+            serde_json::json!(42),
+            serde_json::json!(null),
+            serde_json::json!({ "fit": null }),
+        ] {
+            let (tx, _rx) = reply_pair();
+            apply(
+                &mut state,
+                Command::FromPipe {
+                    request: Request::SetSettings { settings: bad },
+                    reply: tx,
+                },
+            );
+        }
+
+        assert_eq!(state.config.settings, before, "invalid patch ignored; no reset; current kept");
+    }
+
+    #[test]
     fn unrelated_settings_change_keeps_renderers_running() {
         let mut state = state_two_monitors();
         started_monitors(&mut state);
