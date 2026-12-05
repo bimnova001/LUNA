@@ -1,0 +1,243 @@
+<?if $(sys.BUILDARCH)="x86"?>
+    <?define Win64 = "no" ?>
+    <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
+<?elseif $(sys.BUILDARCH)="x64"?>
+    <?define Win64 = "yes" ?>
+    <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+<?elseif $(sys.BUILDARCH)="arm64"?>
+    <?define Win64 = "yes" ?>
+    <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+<?else?>
+    <?error Unsupported value of sys.BUILDARCH=$(sys.BUILDARCH)?>
+<?endif?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Product
+            Id="*"
+            Name="LUNA"
+            UpgradeCode="c548fbc6-e229-58e3-9d23-78d1778e8fc9"
+            Language="!(loc.TauriLanguage)"
+            Manufacturer="bimnova"
+            Version="0.1.0">
+
+        <Package Id="*"
+                 Keywords="Installer"
+                 InstallerVersion="450"
+                 Languages="0"
+                 Compressed="yes"
+                 InstallScope="perMachine"
+                 SummaryCodepage="!(loc.TauriCodepage)"/>
+
+        <!-- https://docs.microsoft.com/en-us/windows/win32/msi/reinstallmode -->
+        <!-- reinstall all files; rewrite all registry entries; reinstall all shortcuts -->
+        <Property Id="REINSTALLMODE" Value="amus" />
+
+        <!-- Auto launch app after installation, useful for passive mode which usually used in updates -->
+        <Property Id="AUTOLAUNCHAPP" Secure="yes" />
+        <!-- Property to forward cli args to the launched app to not lose those of the pre-update instance -->
+        <Property Id="LAUNCHAPPARGS" Secure="yes" />
+
+            <MajorUpgrade Schedule="afterInstallInitialize" AllowDowngrades="yes" AllowSameVersionUpgrades="yes" />
+
+        <InstallExecuteSequence>
+            <RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>
+        </InstallExecuteSequence>
+
+        <Media Id="1" Cabinet="app.cab" EmbedCab="yes" />
+
+
+        <Icon Id="ProductIcon" SourceFile="D:\wallpaperengine_bim\target\release\resources\icon.ico"/>
+        <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+        <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />      <!-- Remove repair -->
+        <SetProperty Id="ARPNOMODIFY" Value="1" After="InstallValidate" Sequence="execute"/>
+
+
+        <!-- NOTE: The order of RegistrySearch elements below matters. In WIX, when multiple
+             RegistrySearch elements are listed under a single Property, the LAST successful
+             match wins. We list the NSIS default-key search first and the MSI InstallDir
+             search second so that the MSI-specific path takes priority when both keys exist. -->
+        <Property Id="INSTALLDIR">
+          <!-- First attempt: Search for the default key value (this is how the nsis installer stores the path) -->
+          <RegistrySearch Id="PrevInstallDirNoName" Root="HKCU" Key="Software\bimnova\LUNA" Type="raw" />
+
+          <!-- Second attempt: Search for "InstallDir" which takes priority if found (this is how the msi installer stores the path) -->
+          <RegistrySearch Id="PrevInstallDirWithName" Root="HKCU" Key="Software\bimnova\LUNA" Name="InstallDir" Type="raw" />
+        </Property>
+
+        <!-- launch app checkbox -->
+        <!-- Only re-create the desktop shortcut during a major upgrade if the user still has it -->
+        <Property Id="DESKTOPSHORTCUTEXISTS" Secure="yes">
+            <DirectorySearch Id="DesktopShortcutSearch" Path="[DesktopFolder]" Depth="0">
+                <FileSearch Id="DesktopShortcutFile" Name="LUNA.lnk" />
+            </DirectorySearch>
+        </Property>
+
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchApp)" />
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1"/>
+        <CustomAction Id="LaunchApplication" Impersonate="yes" FileKey="Path" ExeCommand="[LAUNCHAPPARGS]" Return="asyncNoWait" />
+
+        <UI>
+            <!-- launch app checkbox -->
+            <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
+
+            <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+
+            <!-- Skip license dialog -->
+            <Publish Dialog="WelcomeDlg"
+                     Control="Next"
+                     Event="NewDialog"
+                     Value="InstallDirDlg"
+                     Order="2">1</Publish>
+            <Publish Dialog="InstallDirDlg"
+                     Control="Back"
+                     Event="NewDialog"
+                     Value="WelcomeDlg"
+                     Order="2">1</Publish>
+        </UI>
+
+        <UIRef Id="WixUI_InstallDir" />
+
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="DesktopFolder" Name="Desktop">
+                <Component Id="ApplicationShortcutDesktop" Guid="*">
+                    <Condition>NOT WIX_UPGRADE_DETECTED OR DESKTOPSHORTCUTEXISTS</Condition>
+                    <Shortcut Id="ApplicationDesktopShortcut" Name="LUNA" Description="Runs LUNA" Target="[!Path]" WorkingDirectory="INSTALLDIR" />
+                    <RemoveFolder Id="DesktopFolder" On="uninstall" />
+                    <RegistryValue Root="HKCU" Key="Software\bimnova\LUNA" Name="Desktop Shortcut" Type="integer" Value="1" KeyPath="yes" />
+                </Component>
+            </Directory>
+            <Directory Id="$(var.PlatformProgramFilesFolder)" Name="PFiles">
+                <Directory Id="INSTALLDIR" Name="LUNA"/>
+            </Directory>
+            <Directory Id="ProgramMenuFolder">
+                <Directory Id="ApplicationProgramsFolder" Name="LUNA"/>
+            </Directory>
+        </Directory>
+
+        <DirectoryRef Id="INSTALLDIR">
+            <Component Id="RegistryEntries" Guid="*">
+                <RegistryKey Root="HKCU" Key="Software\bimnova\LUNA">
+                    <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+                </RegistryKey>
+                <!-- Change the Root to HKCU for perUser installations -->
+</Component>
+            <Component Id="Path" Guid="67b61df5-d924-5b2e-8647-f9c3d8ec5a18" Win64="$(var.Win64)">
+                <File Id="Path" Source="D:\wallpaperengine_bim\target\release\gui.exe" KeyPath="yes" Checksum="yes"/>
+</Component>
+<Component Id="agent.exe" Guid="03c0ae1d-3802-42dc-8384-c5109cfe6df1" Win64="$(var.Win64)">
+                <File Id="Bin_agent.exe" Source="C:\Users\hoker\AppData\Local\Temp\agent.exe" KeyPath="yes"/>
+            </Component>
+<Component Id="renderer.exe" Guid="b0dd4e7f-9f36-416d-950c-f3f5029ee5b0" Win64="$(var.Win64)">
+                <File Id="Bin_renderer.exe" Source="C:\Users\hoker\AppData\Local\Temp\renderer.exe" KeyPath="yes"/>
+            </Component>
+<Component Id="keeper.exe" Guid="a3b0dd32-7209-44b1-8433-0ac9fe12131f" Win64="$(var.Win64)">
+                <File Id="Bin_keeper.exe" Source="C:\Users\hoker\AppData\Local\Temp\keeper.exe" KeyPath="yes"/>
+            </Component>
+            <Directory Id="Ieb87890b27c44f8a865b8f1163c7035d" Name="resources"><Component Id="I7b02d529b8df4db8a80f88b16fe72520" Guid="3c72c9fd-9434-4040-8539-caf8fe0a68e2" Win64="$(var.Win64)" KeyPath="yes"><File Id="PathFile_I7b02d529b8df4db8a80f88b16fe72520" Source="D:\wallpaperengine_bim\crates\gui\resources\libmpv-2.dll" Name="libmpv-2.dll" /></Component><Component Id="I6cf4448261d2445fa9486296207982c5" Guid="627df475-4d76-4565-9678-3429b2d42249" Win64="$(var.Win64)" KeyPath="yes"><File Id="PathFile_I6cf4448261d2445fa9486296207982c5" Source="D:\wallpaperengine_bim\crates\gui\resources\ffmpeg.exe" Name="ffmpeg.exe" /></Component><Component Id="If998fc663bbd465aa27345a8dec23ad6" Guid="bfc33543-29fb-4a05-8750-005aa0efc756" Win64="$(var.Win64)" KeyPath="yes"><File Id="PathFile_If998fc663bbd465aa27345a8dec23ad6" Source="D:\wallpaperengine_bim\crates\gui\resources\ffprobe.exe" Name="ffprobe.exe" /></Component><Component Id="I524df5d47da54d91831609601103a3ed" Guid="805bce2a-957d-4eff-b464-b2b751ef3e4a" Win64="$(var.Win64)" KeyPath="yes"><File Id="PathFile_I524df5d47da54d91831609601103a3ed" Source="D:\wallpaperengine_bim\crates\gui\resources\LICENSE-LUNA" Name="LICENSE-LUNA" /></Component><Component Id="I32ee990c054d4713a81dbe7ed6845cc4" Guid="dfd7dda5-5092-4957-bda0-881d644a8c42" Win64="$(var.Win64)" KeyPath="yes"><File Id="PathFile_I32ee990c054d4713a81dbe7ed6845cc4" Source="D:\wallpaperengine_bim\crates\gui\resources\LGPL-2.1.txt" Name="LGPL-2.1.txt" /></Component><Component Id="I015e5935724e42dd88f6e16cf07e96c4" Guid="20862219-66fc-4037-9f42-d20fb7859ac1" Win64="$(var.Win64)" KeyPath="yes"><File Id="PathFile_I015e5935724e42dd88f6e16cf07e96c4" Source="D:\wallpaperengine_bim\crates\gui\resources\NOTICE-MPV.md" Name="NOTICE-MPV.md" /></Component><Component Id="I8233971654f142c68a90028746336df8" Guid="5d8c1446-fbe0-4edd-8893-9b50e2439974" Win64="$(var.Win64)" KeyPath="yes"><File Id="PathFile_I8233971654f142c68a90028746336df8" Source="D:\wallpaperengine_bim\crates\gui\resources\PRODUCTION.md" Name="PRODUCTION.md" /></Component></Directory>
+            <Component Id="CMP_UninstallShortcut" Guid="*">
+
+                <Shortcut Id="UninstallShortcut"
+						  Name="Uninstall LUNA"
+						  Description="Uninstalls LUNA"
+						  Target="[System64Folder]msiexec.exe"
+						  Arguments="/x [ProductCode]" />
+
+				<RemoveFolder Id="INSTALLDIR"
+							  On="uninstall" />
+
+				<RegistryValue Root="HKCU"
+							   Key="Software\bimnova\LUNA"
+							   Name="Uninstaller Shortcut"
+							   Type="integer"
+							   Value="1"
+							   KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <DirectoryRef Id="ApplicationProgramsFolder">
+            <Component Id="ApplicationShortcut" Guid="*">
+                <Shortcut Id="ApplicationStartMenuShortcut"
+                    Name="LUNA"
+                    Description="Runs LUNA"
+                    Target="[!Path]"
+                    Icon="ProductIcon"
+                    WorkingDirectory="INSTALLDIR">
+                    <ShortcutProperty Key="System.AppUserModel.ID" Value="com.bimnova.luna"/>
+                </Shortcut>
+                <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
+                <RegistryValue Root="HKCU" Key="Software\bimnova\LUNA" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes"/>
+           </Component>
+        </DirectoryRef>
+
+<Feature
+                Id="MainProgram"
+                Title="Application"
+                Description="!(loc.InstallAppFeature)"
+                Level="1"
+                ConfigurableDirectory="INSTALLDIR"
+                AllowAdvertise="no"
+                Display="expand"
+                Absent="disallow">
+
+            <ComponentRef Id="RegistryEntries"/>
+
+<ComponentRef Id="I7b02d529b8df4db8a80f88b16fe72520"/>
+<ComponentRef Id="I6cf4448261d2445fa9486296207982c5"/>
+<ComponentRef Id="If998fc663bbd465aa27345a8dec23ad6"/>
+<ComponentRef Id="I524df5d47da54d91831609601103a3ed"/>
+<ComponentRef Id="I32ee990c054d4713a81dbe7ed6845cc4"/>
+<ComponentRef Id="I015e5935724e42dd88f6e16cf07e96c4"/>
+<ComponentRef Id="I8233971654f142c68a90028746336df8"/>
+
+            <Feature Id="ShortcutsFeature"
+                Title="Shortcuts"
+                Level="1">
+                <ComponentRef Id="Path"/>
+                <ComponentRef Id="CMP_UninstallShortcut" />
+                <ComponentRef Id="ApplicationShortcut" />
+                <ComponentRef Id="ApplicationShortcutDesktop" />
+            </Feature>
+
+            <Feature
+                Id="Environment"
+                Title="PATH Environment Variable"
+                Description="!(loc.PathEnvVarFeature)"
+                Level="1"
+                Absent="allow">
+            <ComponentRef Id="Path"/>
+<ComponentRef Id="agent.exe"/>
+<ComponentRef Id="renderer.exe"/>
+<ComponentRef Id="keeper.exe"/>
+</Feature>
+        </Feature>
+
+        <Feature Id="External" AllowAdvertise="no" Absent="disallow">
+</Feature>
+
+        <!-- WebView2 -->
+        <Property Id="INSTALLED_WEBVIEW2_VERSION">
+            <RegistrySearch Id="Webview2VersionSystemx64" Root="HKLM" Key="SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" />
+            <RegistrySearch Id="Webview2VersionSystemx86" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" />
+            <RegistrySearch Id="Webview2VersionUser" Root="HKCU" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw"/>
+        </Property>
+
+        <!-- Download webview bootstrapper mode -->
+        <CustomAction Id='DownloadAndInvokeBootstrapper' Directory="INSTALLDIR" Execute="deferred" ExeCommand='powershell.exe -NoProfile -windowstyle hidden try [\{] [\[]Net.ServicePointManager[\]]::SecurityProtocol = [\[]Net.SecurityProtocolType[\]]::Tls12 [\}] catch [\{][\}]; Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$env:TEMP\MicrosoftEdgeWebview2Setup.exe" ; Start-Process -FilePath "$env:TEMP\MicrosoftEdgeWebview2Setup.exe" -ArgumentList (&apos;/silent&apos;, &apos;/install&apos;) -Wait' Return='check'/>
+        <InstallExecuteSequence>
+            <Custom Action='DownloadAndInvokeBootstrapper' Before='InstallFinalize'>
+                <![CDATA[NOT(REMOVE OR INSTALLED_WEBVIEW2_VERSION)]]>
+            </Custom>
+        </InstallExecuteSequence>
+
+
+
+
+
+
+        <InstallExecuteSequence>
+          <Custom Action="LaunchApplication" After="InstallFinalize">AUTOLAUNCHAPP AND NOT Installed</Custom>
+        </InstallExecuteSequence>
+
+        <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLDIR]" After="CostFinalize"/>
+    </Product>
+</Wix>

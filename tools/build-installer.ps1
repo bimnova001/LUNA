@@ -78,7 +78,11 @@ npm run build
 
 # generate tauri.production.json = base + externalBin + resources
 $base = Get-Content (Join-Path $gui "tauri.conf.json") -Raw | ConvertFrom-Json
-if ($Version) { $base | Add-Member -NotePropertyName version -NotePropertyValue $Version -Force }
+if ($Version) {
+    $base | Add-Member -NotePropertyName version -NotePropertyValue $Version -Force
+    # Tauri 2 derives app version from package.json; set it too (not restored; caller owns versioning).
+    npm pkg set "version=$Version" | Out-Null
+}
 $base.bundle | Add-Member -NotePropertyName externalBin -NotePropertyValue @("binaries/agent", "binaries/renderer", "binaries/keeper") -Force
 $resources = @()
 if (Test-Path (Join-Path $resDir "libmpv-2.dll")) { $resources += "resources/libmpv-2.dll" }
@@ -89,6 +93,10 @@ if (Test-Path (Join-Path $resDir "LGPL-2.1.txt")) { $resources += "resources/LGP
 if (Test-Path (Join-Path $resDir "NOTICE-MPV.md")) { $resources += "resources/NOTICE-MPV.md" }
 if (Test-Path (Join-Path $resDir "PRODUCTION.md")) { $resources += "resources/PRODUCTION.md" }
 $base.bundle | Add-Member -NotePropertyName resources -NotePropertyValue $resources -Force
+# custom WiX template (Tauri defaults + `AllowSameVersionUpgrades="yes"`) so even a same-version rebuild upgrades, not just Repair/Remove
+if (-not ($base.bundle.PSObject.Properties.Name -contains 'windows')) { $base.bundle | Add-Member -NotePropertyName windows -NotePropertyValue ([pscustomobject]@{}) -Force }
+if (-not ($base.bundle.windows.PSObject.Properties.Name -contains 'wix')) { $base.bundle.windows | Add-Member -NotePropertyName wix -NotePropertyValue ([pscustomobject]@{}) -Force }
+$base.bundle.windows.wix | Add-Member -NotePropertyName template -NotePropertyValue (Join-Path $gui 'wix\main.wxs') -Force
 $base | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 (Join-Path $gui "tauri.production.json")
 
 npx @tauri-apps/cli build --config tauri.production.json
