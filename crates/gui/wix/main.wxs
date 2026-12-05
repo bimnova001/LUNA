@@ -18,7 +18,7 @@
             UpgradeCode="c548fbc6-e229-58e3-9d23-78d1778e8fc9"
             Language="!(loc.TauriLanguage)"
             Manufacturer="bimnova"
-            Version="0.1.0">
+            Version="0.1.1">
 
         <Package Id="*"
                  Keywords="Installer"
@@ -37,7 +37,7 @@
         <!-- Property to forward cli args to the launched app to not lose those of the pre-update instance -->
         <Property Id="LAUNCHAPPARGS" Secure="yes" />
 
-            <MajorUpgrade Schedule="afterInstallInitialize" AllowDowngrades="yes" AllowSameVersionUpgrades="yes" />
+            <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of LUNA is already installed." />
 
         <InstallExecuteSequence>
             <RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>

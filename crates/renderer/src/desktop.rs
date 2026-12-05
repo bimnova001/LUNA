@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GW_HWNDNEXT, GetClassNameW, GetParent, GetSystemMetrics,
     GetTopWindow, GetWindow, GetWindowLongPtrW, IsWindow, RegisterClassW, SMTO_NORMAL,
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SendMessageTimeoutW, SetParent, SetWindowLongPtrW,
+    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageTimeoutW, SetParent, SetWindowLongPtrW,
     SetWindowPos, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_POPUP, WS_VISIBLE, HWND_BOTTOM,
 };
@@ -182,12 +182,13 @@ pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
                 let rect = virtual_screen_rect();
                 let _ = SetWindowPos(
                     hwnd,
+                    // Do not re-order to the top; stay behind desktop icons/folders.
                     None,
                     0,
                     0,
                     rect.w,
                     rect.h,
-                    SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOZORDER,
                 );
             }
             AttachOutcome::Parented(hwnd)

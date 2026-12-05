@@ -16,4 +16,8 @@ pub fn suppress_error_dialogs() {
     unsafe {
         let _ = SetErrorMode(mask);
     }
+    // Windows hang detection ("not responding" / end process) must not appear.
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::DisableProcessWindowsGhosting();
+    }
 }
