@@ -20,7 +20,7 @@ fn client_request_reaches_the_server_and_gets_a_reply() {
     let reply = bim_ipc::client::request(
         &name,
         &Request::SetSettings {
-            settings: Settings::default(),
+            settings: serde_json::to_value(Settings::default()).unwrap(),
         },
         Duration::from_secs(5),
     )

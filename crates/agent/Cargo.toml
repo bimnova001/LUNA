@@ -14,6 +14,7 @@ bim_core = { path = "../core" }
 bim_ipc = { path = "../ipc" }
 bim_win = { path = "../win" }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 windows = { workspace = true }

@@ -45,8 +45,11 @@ pub enum Request {
     SetSpanning {
         wallpaper: Option<Uuid>,
     },
+    /// Partial settings patch; `main_loop`/`apply` merges it onto current
+    /// settings (omitted fields keep their current value; `serde(default)`
+    /// still applies when parsing the inner `Settings`).
     SetSettings {
-        settings: Settings,
+        settings: serde_json::Value,
     },
     Pause,
     Resume,

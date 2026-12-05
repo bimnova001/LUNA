@@ -255,7 +255,15 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
             changed(state, reply)
         }
         Request::SetSettings { settings } => {
-            state.config.settings = settings;
+            // `SetSettings` MERGE: a partial patch keeps current values for
+            // omitted fields; sending every field (e.g. reset to defaults)
+            // applies all of them. Invalid patches are ignored (no reset).
+            let current =
+                serde_json::to_value(&state.config.settings).unwrap_or(serde_json::Value::Null);
+            let merged = merge_json(current, &settings);
+            if let Ok(new_settings) = serde_json::from_value::<bim_core::types::Settings>(merged) {
+                state.config.settings = new_settings;
+            }
             changed(state, reply)
         }
         Request::Pause => {
@@ -314,6 +322,21 @@ fn recover(state: &mut AgentState, id: Uuid, reply: Sender<Event>) -> Vec<Action
     actions.push(send_reply(reply, Event::StateChanged(dto.clone())));
     actions.push(Action::Broadcast(vec![Event::StateChanged(dto)]));
     actions
+}
+
+/// Deep-merge `patch` onto `target` (objects merge recursively; scalars and
+/// arrays in `patch` replace). Used for `SetSettings` merge semantics.
+fn merge_json(mut target: serde_json::Value, patch: &serde_json::Value) -> serde_json::Value {
+    match (&mut target, patch) {
+        (serde_json::Value::Object(target_map), serde_json::Value::Object(patch_map)) => {
+            for (key, value) in patch_map {
+                let entry = target_map.entry(key.clone()).or_insert(serde_json::Value::Null);
+                *entry = merge_json(entry.take(), value);
+            }
+            target
+        }
+        _ => patch.clone(),
+    }
 }
 
 fn ready_event() -> Event {
@@ -982,10 +1005,10 @@ mod tests {
             &mut state,
             Command::FromPipe {
                 request: Request::SetSettings {
-                    settings: Settings {
+                    settings: serde_json::to_value(Settings {
                         spanning: true,
                         ..Default::default()
-                    },
+                    }).unwrap(),
                 },
                 reply: tx,
             },
@@ -1218,10 +1241,10 @@ mod tests {
 
         let actions = pipe(
             Request::SetSettings {
-                settings: Settings {
+                settings: serde_json::to_value(Settings {
                     fit: bim_core::Fit::Contain,
                     ..Settings::default()
-                },
+                }).unwrap(),
             },
             &mut state,
         );
@@ -1236,15 +1259,61 @@ mod tests {
 
         let actions = pipe(
             Request::SetSettings {
-                settings: Settings {
+                settings: serde_json::to_value(Settings {
                     fps_cap: bim_core::types::FpsCap::Fps60,
                     ..Settings::default()
-                },
+                }).unwrap(),
             },
             &mut state,
         );
 
         assert_eq!(started(&actions).map(|s| s.len()), Some(2));
+    }
+
+    #[test]
+    fn set_settings_merges_partial_patch_keeping_current_fields() {
+        let mut state = state_two_monitors();
+        // Baseline non-default current values.
+        state.config.settings.pause_on_battery = true;
+        state.config.settings.fit = bim_core::Fit::Cover;
+        state.config.settings.spanning = false;
+
+        let (tx, _rx) = reply_pair();
+        apply(
+            &mut state,
+            Command::FromPipe {
+                // Partial patch: only one field.
+                request: Request::SetSettings {
+                    settings: serde_json::json!({ "pause_on_battery": false }),
+                },
+                reply: tx,
+            },
+        );
+
+        assert!(!state.config.settings.pause_on_battery, "provided field applied");
+        assert_eq!(state.config.settings.fit, bim_core::Fit::Cover, "omitted field kept");
+        assert!(!state.config.settings.spanning, "omitted field kept");
+    }
+
+    #[test]
+    fn set_settings_reset_applies_full_defaults() {
+        let mut state = state_two_monitors();
+        state.config.settings.pause_on_battery = false;
+        state.config.settings.fit = bim_core::Fit::Contain;
+        state.config.settings.keep_agent_alive = false;
+
+        let (tx, _rx) = reply_pair();
+        apply(
+            &mut state,
+            Command::FromPipe {
+                request: Request::SetSettings {
+                    settings: serde_json::to_value(bim_core::types::Settings::default()).unwrap(),
+                },
+                reply: tx,
+            },
+        );
+
+        assert_eq!(state.config.settings, bim_core::types::Settings::default(), "reset restores defaults");
     }
 
     #[test]
@@ -1254,10 +1323,10 @@ mod tests {
 
         let actions = pipe(
             Request::SetSettings {
-                settings: Settings {
+                settings: serde_json::to_value(Settings {
                     pause_on_battery: false,
                     ..Settings::default()
-                },
+                }).unwrap(),
             },
             &mut state,
         );
@@ -1311,7 +1380,7 @@ mod tests {
         // Waiting for the backoff timer; make sure the margin cannot expire.
         state.retry_at.insert("D1".to_string(), t0 + Duration::from_secs(3600));
 
-        let actions = pipe(Request::SetSettings { settings: Settings::default() }, &mut state);
+        let actions = pipe(Request::SetSettings { settings: serde_json::to_value(Settings::default()).unwrap() }, &mut state);
         assert!(started(&actions).is_none(), "backoff must gate config changes");
 
         let due = apply(&mut state, Command::Tick { now: t0 + Duration::from_secs(7200) });
@@ -1327,7 +1396,7 @@ mod tests {
             ..status("D1")
         }];
 
-        let actions = pipe(Request::SetSettings { settings: Settings::default() }, &mut state);
+        let actions = pipe(Request::SetSettings { settings: serde_json::to_value(Settings::default()).unwrap() }, &mut state);
         assert!(started(&actions).is_none());
     }
 
@@ -1521,7 +1590,7 @@ mod tests {
         assert!(actions.iter().any(|a| matches!(a, Action::StopRenderer(_))));
         assert!(actions.iter().any(|a| matches!(a, Action::Persist)));
         // And it must not come back on the next reconcile.
-        let restart = pipe(Request::SetSettings { settings: Settings::default() }, &mut state);
+        let restart = pipe(Request::SetSettings { settings: serde_json::to_value(Settings::default()).unwrap() }, &mut state);
         assert!(started(&restart).is_none(), "a missing file is not playable");
     }
 }
