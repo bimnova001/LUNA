@@ -1,2 +1,1 @@
 { "identifier": "default", "description": "LUNA main window", "windows": ["main"], "permissions": ["core:default", "core:event:default", "core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit", "dialog:allow-open"] }
-

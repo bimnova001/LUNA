@@ -19,6 +19,13 @@ pub struct AppliedSpec {
     pub rect: Rect,
     pub fps: FpsCap,
     pub fit: Fit,
+    // Pause flags are passed to renderer.exe as CLI flags at spawn; a change
+    // must restart the renderer so the new mask takes effect.
+    pub pause_on_battery: bool,
+    pub pause_on_fullscreen: bool,
+    pub pause_on_lock: bool,
+    pub pause_on_minimized: bool,
+    pub pause_on_screen_off: bool,
 }
 
 pub struct AgentState {

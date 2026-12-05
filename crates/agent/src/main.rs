@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 fn main() {
     bim_win::dialogs::suppress_error_dialogs();
+    bim_win::dpi::set_per_monitor_dpi();
     let cfg_dir = match std::env::var_os("BIM_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => {

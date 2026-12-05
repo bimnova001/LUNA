@@ -13,7 +13,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PM_REMOVE,
+    DispatchMessageW, GetCursorPos, HICON, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE,
+    LR_LOADFROMFILE, LoadIconW, LoadImageW, MF_STRING, MSG, PM_REMOVE,
     PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_NULL,
     WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
@@ -84,7 +85,11 @@ impl Tray {
             uCallbackMessage: WM_TRAY,
             ..Default::default()
         };
-        if let Ok(icon) = unsafe { LoadIconW(None, IDI_APPLICATION) } {
+        // Use the LUNA logo; fall back to the stock app icon.
+        if let Some(icon) = luna_icon() {
+            data.hIcon = icon;
+            data.uFlags |= NIF_ICON;
+        } else if let Ok(icon) = unsafe { LoadIconW(None, IDI_APPLICATION) } {
             data.hIcon = icon;
             data.uFlags |= NIF_ICON;
         }
@@ -136,6 +141,37 @@ impl Drop for Tray {
         // SAFETY: the window belongs to this struct.
         unsafe { let _ = DestroyWindow(self.hwnd); };
     }
+}
+
+/// Load the LUNA `icon.ico`, from beside `agent.exe`, `icons\\`, or sibling `gui.exe`.
+fn luna_icon() -> Option<HICON> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("icon.ico"));
+            candidates.push(dir.join("icons").join("icon.ico"));
+            candidates.push(dir.join("resources").join("icon.ico"));
+        }
+    }
+    // Embedded fallback: always have the LUNA logo, no bundling required.
+    {
+        const ICON_BYTES: &[u8] = include_bytes!("../icon.ico");
+        let tmp = std::env::temp_dir().join("luna-tray.ico");
+        if std::fs::write(&tmp, ICON_BYTES).is_ok() {
+            candidates.push(tmp);
+        }
+    }
+    for cand in candidates {
+        if !cand.exists() {
+            continue;
+        }
+        let wide: Vec<u16> = cand.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: NUL-terminated path; HANDLE -> HICON.
+        if let Ok(handle) = unsafe { LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE) } {
+            return Some(HICON(handle.0));
+        }
+    }
+    None
 }
 
 fn write_tip(buffer: &mut [u16; 128], text: &str) {

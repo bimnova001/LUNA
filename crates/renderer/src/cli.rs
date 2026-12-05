@@ -23,6 +23,10 @@ pub struct Args {
     pub pause_on_fullscreen: bool,
     /// Pause while the session is locked.
     pub pause_on_lock: bool,
+    /// Pause when a covering app is minimized.
+    pub pause_on_minimized: bool,
+    /// Pause when the display is off / not presentable.
+    pub pause_on_screen_off: bool,
     #[cfg(feature = "simulate-device-loss")]
     pub simulate_device_loss: bool,
 }
@@ -45,6 +49,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut pause_on_battery = true;
     let mut pause_on_fullscreen = true;
     let mut pause_on_lock = true;
+    let mut pause_on_minimized = true;
+    let mut pause_on_screen_off = true;
     #[cfg(feature = "simulate-device-loss")]
     let mut simulate_device_loss = false;
 
@@ -87,6 +93,10 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--no-pause-on-fullscreen" => pause_on_fullscreen = false,
             "--pause-on-lock" => pause_on_lock = true,
             "--no-pause-on-lock" => pause_on_lock = false,
+            "--pause-on-minimized" => pause_on_minimized = true,
+            "--no-pause-on-minimized" => pause_on_minimized = false,
+            "--pause-on-screen-off" => pause_on_screen_off = true,
+            "--no-pause-on-screen-off" => pause_on_screen_off = false,
             #[cfg(feature = "simulate-device-loss")]
             "--simulate-device-loss" => simulate_device_loss = true,
             "--help" | "-h" => return Err(USAGE.to_string()),
@@ -108,6 +118,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         pause_on_battery,
         pause_on_fullscreen,
         pause_on_lock,
+        pause_on_minimized,
+        pause_on_screen_off,
         #[cfg(feature = "simulate-device-loss")]
         simulate_device_loss,
     })

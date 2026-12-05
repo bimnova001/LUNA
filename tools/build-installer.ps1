@@ -71,6 +71,9 @@ $licSrc = Join-Path $root "LICENSES"
 if (Test-Path (Join-Path $licSrc "LGPL-2.1.txt")) { Copy-Item (Join-Path $licSrc "LGPL-2.1.txt") (Join-Path $resDir "LGPL-2.1.txt") -Force }
 if (Test-Path (Join-Path $licSrc "NOTICE-MPV.md")) { Copy-Item (Join-Path $licSrc "NOTICE-MPV.md") (Join-Path $resDir "NOTICE-MPV.md") -Force }
 if (Test-Path (Join-Path $root "PRODUCTION.md")) { Copy-Item (Join-Path $root "PRODUCTION.md") (Join-Path $resDir "PRODUCTION.md") -Force }
+# bundle LUNA logo for tray icon
+$ico = Join-Path $gui "icons\\icon.ico"
+if (Test-Path $ico) { Copy-Item $ico (Join-Path $resDir "icon.ico") -Force }
 
 # 4. frontend + installer (production config: bundle sibling processes + mpv/ffmpeg)
 Set-Location $gui
@@ -92,6 +95,7 @@ if (Test-Path (Join-Path $resDir "LICENSE-LUNA")) { $resources += "resources/LIC
 if (Test-Path (Join-Path $resDir "LGPL-2.1.txt")) { $resources += "resources/LGPL-2.1.txt" }
 if (Test-Path (Join-Path $resDir "NOTICE-MPV.md")) { $resources += "resources/NOTICE-MPV.md" }
 if (Test-Path (Join-Path $resDir "PRODUCTION.md")) { $resources += "resources/PRODUCTION.md" }
+if (Test-Path (Join-Path $resDir "icon.ico")) { $resources += "resources/icon.ico" }
 $base.bundle | Add-Member -NotePropertyName resources -NotePropertyValue $resources -Force
 # custom WiX template (Tauri defaults + `AllowSameVersionUpgrades="yes"`) so even a same-version rebuild upgrades, not just Repair/Remove
 if (-not ($base.bundle.PSObject.Properties.Name -contains 'windows')) { $base.bundle | Add-Member -NotePropertyName windows -NotePropertyValue ([pscustomobject]@{}) -Force }

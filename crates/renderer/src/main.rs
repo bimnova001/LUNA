@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    bim_win::dpi::set_per_monitor_dpi();
     bim_renderer::suppress_windows_error_dialogs();
     bim_renderer::logger::install_panic_hook();
     bim_renderer::logger::init();

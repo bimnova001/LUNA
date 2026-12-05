@@ -590,11 +590,17 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
             }
             continue;
         };
+        let s = &state.config.settings;
         let desired = AppliedSpec {
             path: path.clone(),
             rect: entry.rect,
             fps,
             fit,
+            pause_on_battery: s.pause_on_battery,
+            pause_on_fullscreen: s.pause_on_fullscreen,
+            pause_on_lock: s.pause_on_lock,
+            pause_on_minimized: s.pause_on_minimized,
+            pause_on_screen_off: s.pause_on_screen_off,
         };
         let running = state.renderers.iter().any(|renderer| {
             renderer.monitor == label
@@ -1353,7 +1359,7 @@ mod tests {
         let actions = pipe(
             Request::SetSettings {
                 settings: serde_json::to_value(Settings {
-                    pause_on_battery: false,
+                    start_with_windows: true,
                     ..Settings::default()
                 }).unwrap(),
             },

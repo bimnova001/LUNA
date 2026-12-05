@@ -4,7 +4,7 @@
   import { t, type Lang } from "./i18n";
   import { agentState, connected, startPush, request, refresh, lastError } from "./store";
   // @ts-expect-error Tauri provides convertFileSrc at runtime inside gui.exe
-  import { convertFileSrc } from "@tauri-apps/api/core";
+  import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
   type Tab = "wallpapers" | "monitors" | "settings" | "status" | "logs";
   let tab = $state<Tab>("wallpapers");
@@ -23,6 +23,7 @@
   let logs = $state<string[]>([]);
   let metrics = $state<any[]>([]);
   let pickMonitor = $state<string>("");
+  $effect(() => { if (!pickMonitor && monitors.length) pickMonitor = labelOf(monitors[0]); });
   let pickSpan = $state<string>("");
 
   const TABS: [Tab, string][] = [
@@ -99,6 +100,8 @@
     pause_on_battery: true,
     pause_on_fullscreen: true,
     pause_on_lock: true,
+    pause_on_minimized: true,
+    pause_on_screen_off: true,
     keep_agent_alive: true,
     spanning: false,
     fit: "cover",
@@ -114,10 +117,15 @@
     const m = Math.floor(s / 60);
     return `${m}:${String(s % 60).padStart(2, "0")}`;
   }
-  function thumbSrc(w: any): string {
+  async function thumbSrc(w: any): Promise<string> {
     const p = w?.thumb;
     if (!p || typeof p !== "string") return "";
-    try { return convertFileSrc(p); } catch { return ""; }
+    // Prefer reading the thumb ourselves (no asset-protocol dependency);
+    // fall back to Tauri's asset protocol, then empty.
+    try { return await invoke<string>("read_thumb", { path: p }); }
+    catch {
+      try { return convertFileSrc(p); } catch { return ""; }
+    }
   }
   async function recoverWallpaperFor(monitorLabel: string) {
     // resolve which wallpaper that renderer is playing (incl. spanning)
@@ -191,6 +199,7 @@
       <div class="toolbar">
         <label class="field inline">{t(lang, "wallpapers.pick_monitor")}
           <select bind:value={pickMonitor}>
+            <option value="" disabled>เลือกจอ…</option>
             {#each monitors as m}<option value={labelOf(m)}>{monName(m)}</option>{/each}
           </select>
         </label>
@@ -203,11 +212,9 @@
           {#each library as w}
             <li class="card">
               <div class="card-media">
-                {#if thumbSrc(w)}
-                  <img class="thumb" src={thumbSrc(w)} alt={t(lang, "wallpapers.thumb")} />
-                {:else}
-                  <span class="thumb placeholder" aria-hidden="true"></span>
-                {/if}
+                {#await thumbSrc(w) then src}
+                  {#if src}<img class="thumb" src={src} alt={t(lang, "wallpapers.thumb")} />{:else}<span class="thumb placeholder" aria-hidden="true"></span>{/if}
+                {/await}
                 <span class="dot {rendererState(labelOf(monitors.find((m: any) => assignedFor(m) === (w as any).id) ?? {}))}" aria-hidden="true"></span>
               </div>
               <div class="card-body">
@@ -222,7 +229,7 @@
                   · {t(lang, "wallpapers.crash_count")} {(w as any).crash_count ?? 0}
                 </div>
                 <div class="actions">
-                  <button onclick={() => assign(monitors.find((m: any) => labelOf(m) === pickMonitor) ?? monitors[0], (w as any).id)}>
+                  <button disabled={monitors.length === 0} onclick={() => assign(monitors.find((m: any) => labelOf(m) === pickMonitor) ?? monitors[0], (w as any).id)}>
                     {t(lang, "wallpapers.assign")}
                   </button>
                   {#if (w as any).blacklisted || (w as any).missing}
@@ -302,6 +309,8 @@
             ["pause_on_battery", "settings.pause_battery"],
             ["pause_on_fullscreen", "settings.pause_fullscreen"],
             ["pause_on_lock", "settings.pause_lock"],
+            ["pause_on_minimized", "settings.pause_minimized"],
+            ["pause_on_screen_off", "settings.pause_screen_off"],
             ["start_with_windows", "settings.start_with_windows"],
             ["keep_agent_alive", "settings.keep_agent_alive"],
             ["spanning", "settings.spanning"],

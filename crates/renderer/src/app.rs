@@ -122,6 +122,8 @@ pub fn run(args: Args) -> i32 {
         battery: args.pause_on_battery,
         fullscreen: args.pause_on_fullscreen,
         lock: args.pause_on_lock,
+        minimized: args.pause_on_minimized,
+        screen_off: args.pause_on_screen_off,
     };
     let agent_managed = pause_event.is_some();
 
@@ -250,6 +252,7 @@ pub fn run(args: Args) -> i32 {
             }
         }
 
+        pump_messages();
         std::thread::sleep(Duration::from_millis(20));
     }
 
@@ -259,12 +262,89 @@ pub fn run(args: Args) -> i32 {
 
 fn system_snapshot(monitors: &[MonitorRect]) -> SystemSnapshot {
     let _ = monitors;
+    let mut notification_state = notification_state();
+    // `SHQueryUserNotificationState` only reports D3D-fullscreen/presentation.
+    // Widen "pause on fullscreen": pause when ANOTHER app is active in the
+    // foreground (not shell/wallpaper/own-process), regardless of maximized.
+    if notification_state != crate::policy::QUNS_RUNNING_D3D_FULL_SCREEN
+        && notification_state != crate::policy::QUNS_PRESENTATION_MODE
+        && is_another_app_active()
+    {
+        notification_state = crate::policy::QUNS_RUNNING_D3D_FULL_SCREEN;
+    }
+    let screen_off = notification_state == crate::policy::QUNS_NOT_PRESENT || display_off();
     SystemSnapshot {
-        notification_state: notification_state(),
+        notification_state,
+        minimized: is_foreground_minimized(),
+        screen_off,
         ac_online: ac_online(),
         locked: session_locked(),
         session_connected: true,
     }
+}
+
+fn display_off() -> bool {
+    DISPLAY_OFF.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Set by `WM_POWERBROADCAST` on the wallpaper window.
+pub static DISPLAY_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// "Pause when another app is active": a visible, non-minimized foreground app
+/// that is NOT our wallpaper, our own process, or the shell.
+fn is_another_app_active() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    };
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_invalid() {
+        return false;
+    }
+    let class = crate::desktop::class_name(hwnd);
+    if matches!(
+        class.as_str(),
+        "BimWallpaper" | "WorkerW" | "Progman" | "Shell_TrayWnd" | "Button" | "TextInputHost" | ""
+    ) {
+        return false;
+    }
+    let mut pid: u32 = 0;
+    // SAFETY: hwnd is a valid window; pid is valid out-param.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
+    if pid == std::process::id() {
+        return false;
+    }
+    // A minimized window can not be foreground; invisible windows do not count.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
+        return false;
+    }
+    true
+}
+
+/// Pause-on-minimize: scan top-level windows for any user app that `IsIconic`.
+fn is_foreground_minimized() -> bool {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM, TRUE};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsIconic, IsWindowVisible};
+
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let found = unsafe { &mut *(lparam.0 as *mut bool) };
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() && unsafe { IsIconic(hwnd) }.as_bool() {
+            let class = crate::desktop::class_name(hwnd);
+            if !matches!(
+                class.as_str(),
+                "BimWallpaper" | "WorkerW" | "Progman" | "Shell_TrayWnd" | "Button" | ""
+            ) {
+                *found = true;
+            }
+        }
+        TRUE
+    }
+
+    let mut found = false;
+    let target: *mut bool = &mut found;
+    // SAFETY: callback only writes through `lparam`, valid for the call duration.
+    unsafe { let _ = EnumWindows(Some(cb), LPARAM(target as isize)); }
+    found
 }
 
 /// `SHQueryUserNotificationState`; 0 (nothing pauses) when it cannot be read.
@@ -311,3 +391,11 @@ pub fn monitor_keys(monitors: &[MonitorRect]) -> Vec<MonitorKey> {
 
 
 
+
+fn pump_messages() {
+    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage};
+    let mut msg = MSG::default();
+    while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+        unsafe { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
+    }
+}

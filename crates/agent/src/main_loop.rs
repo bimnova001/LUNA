@@ -513,6 +513,8 @@ fn renderer_args(state: &AgentState, spec: &StartSpec) -> Vec<String> {
         flag(settings.pause_on_battery, "pause-on-battery"),
         flag(settings.pause_on_fullscreen, "pause-on-fullscreen"),
         flag(settings.pause_on_lock, "pause-on-lock"),
+        flag(settings.pause_on_minimized, "pause-on-minimized"),
+        flag(settings.pause_on_screen_off, "pause-on-screen-off"),
     ]
 }
 

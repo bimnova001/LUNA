@@ -27,7 +27,9 @@ export async function request(req: unknown): Promise<unknown> {
     if (err) lastError.set(err.detail ?? "errors.unknown");
     return ev;
   } catch (e) {
+    // transport-level failure: agent not reachable
     lastError.set(String(e));
+    connected.set(false);
     return { Error: { detail: String(e) } };
   }
 }
@@ -41,12 +43,18 @@ export function stateChangedFrom(ev: unknown): AgentState | null {
 export async function refresh(): Promise<void> {
   const ev = await request("GetState");
   const s = stateChangedFrom(ev);
-  if (s) agentState.set(s);
+  // A successful GetState proves the agent is reachable; reflect that.
+  if (s) {
+    agentState.set(s);
+    connected.set(true);
+    lastError.set(null);
+  }
 }
 
 export async function startPush(): Promise<void> {
   try {
-    await refresh();
+    // Register listeners BEFORE the first refresh so we never miss a
+    // transient `agent://connected` event emitted by the Rust subscription.
     // protocol-3 pushed events (dedicated subscription in gui.exe Rust)
     for (const name of [
       "agent://state-changed",
@@ -66,4 +74,6 @@ export async function startPush(): Promise<void> {
     // push unavailable; manual refresh still works
     connected.set(false);
   }
+  // Pull once after listeners are in place; success sets connected=true.
+  await refresh();
 }

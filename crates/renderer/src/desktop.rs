@@ -27,6 +27,20 @@ unsafe extern "system" fn wallpaper_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
+    // Display/monitor power state -> pause-on-screen-off.
+    const WM_POWERBROADCAST: u32 = 0x0218;
+    const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+    if msg == WM_POWERBROADCAST && wparam.0 == PBT_POWERSETTINGCHANGE && lparam.0 != 0 {
+        use windows::Win32::System::Power::POWERBROADCAST_SETTING;
+        use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
+        // SAFETY: lparam for PBT_POWERSETTINGCHANGE points to POWERBROADCAST_SETTING.
+        let s = unsafe { &*(lparam.0 as *const POWERBROADCAST_SETTING) };
+        if s.PowerSetting == GUID_CONSOLE_DISPLAY_STATE {
+            // 0 = display off, 1 = on, 2 = dimmed.
+            let off = s.Data.first().copied().unwrap_or(1) == 0;
+            crate::app::DISPLAY_OFF.store(off, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
@@ -88,7 +102,7 @@ pub fn create_wallpaper_window(rect: Rect) -> windows::core::Result<HWND> {
         RegisterClassW(&class);
     });
 
-    unsafe {
+    let result = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             w!("BimWallpaper"),
@@ -103,7 +117,21 @@ pub fn create_wallpaper_window(rect: Rect) -> windows::core::Result<HWND> {
             None,
             None,
         )
+    };
+    // Notify us on display/monitor power changes (screen off/on) -> pause.
+    if let Ok(hwnd) = result {
+        use windows::Win32::System::Power::RegisterPowerSettingNotification;
+        use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
+        use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_WINDOW_HANDLE;
+        unsafe {
+            let _ = RegisterPowerSettingNotification(
+            windows::Win32::Foundation::HANDLE(hwnd.0),
+            &GUID_CONSOLE_DISPLAY_STATE,
+            DEVICE_NOTIFY_WINDOW_HANDLE,
+        );
+        }
     }
+    result
 }
 
 pub fn destroy_window(hwnd: HWND) {
@@ -115,45 +143,111 @@ pub fn destroy_window(hwnd: HWND) {
     }
 }
 
-/// Find the `WorkerW` window that sits behind the desktop icons.
+/// Find the safe wallpaper parent, anchored to `SHELLDLL_DefView` (the icons).
+///
+/// On Windows 11 `FindWindowW("Progman", ..)` can fail while `EnumWindows`-style
+/// scanning still sees `Progman`, and `SHELLDLL_DefView` may live under
+/// `Progman`. We resolve `Progman` robustly, send `WM_SPAWN_WORKERW`, and pick
+/// the canonical wallpaper `WorkerW` *below* the icons — never a WorkerW above.
 pub fn find_workerw(timeout: Duration) -> Option<HWND> {
-    let progman = unsafe { FindWindowW(w!("Progman"), None) }.ok()?;
-    unsafe {
-        let _ = SendMessageTimeoutW(
-            progman,
-            WM_SPAWN_WORKERW,
-            WPARAM(0),
-            LPARAM(0),
-            SMTO_NORMAL,
-            200,
-            None,
-        );
+    let progman = find_progman();
+    if let Some(p) = progman {
+        unsafe {
+            let _ = SendMessageTimeoutW(
+                p,
+                WM_SPAWN_WORKERW,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_NORMAL,
+                200,
+                None,
+            );
+        }
     }
 
     let started = Instant::now();
     loop {
-        if let Some(found) = workerw_behind_icons() {
-            return Some(found);
+        if let Some(target) = wallpaper_parent_now(progman) {
+            return Some(target);
         }
         if started.elapsed() >= timeout {
-            return None;
+            // Fall back to Progman if it hosts the icons; never a random WorkerW.
+            return progman.filter(|p| {
+                unsafe { FindWindowExW(Some(*p), None, w!("SHELLDLL_DefView"), None) }.is_ok()
+            });
         }
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
-fn workerw_behind_icons() -> Option<HWND> {
-    unsafe {
-        let mut current = GetTopWindow(None).ok()?;
-        loop {
-            if class_name(current) == "WorkerW"
-                && FindWindowExW(Some(current), None, w!("SHELLDLL_DefView"), None).is_err()
-            {
-                return Some(current);
-            }
-            current = GetWindow(current, GW_HWNDNEXT).ok()?;
+/// Resolve `Progman` robustly: `FindWindowW` first, then scan top-level windows.
+fn find_progman() -> Option<HWND> {
+    if let Ok(p) = unsafe { FindWindowW(w!("Progman"), None) }
+        && !p.is_invalid()
+    {
+        return Some(p);
+    }
+    shell_snapshot().into_iter().find(|(s, _)| s.class == "Progman").map(|(_, h)| h)
+}
+
+fn wallpaper_parent_now(progman: Option<HWND>) -> Option<HWND> {
+    // Canonical Windows wallpaper layer: a `WorkerW` sibling of `SHELLDLL_DefView`
+    // sitting *below* the (opaque) DefView, so we paint behind icons, not under
+    // the desktop background. NOT Progman-bottom (that hides us under DefView).
+    if let Some(worker) = sibling_wallpaper_workerw(progman) {
+        return Some(worker);
+    }
+    let snapshot = shell_snapshot();
+    let flat: Vec<ShellSnap> = snapshot.iter().map(|(s, _)| s.clone()).collect();
+    match choose_wallpaper_parent(&flat)? {
+        ParentPick::Progman => progman
+            .or_else(|| snapshot.iter().find(|(s, _)| s.class == "Progman").map(|(_, h)| *h)),
+        ParentPick::WorkerW(i) => snapshot.get(i).map(|(_, h)| *h),
+    }
+}
+
+/// Find the canonical wallpaper-layer `WorkerW`: a sibling of `SHELLDLL_DefView`
+/// located directly below it in z-order. `SHELLDLL_DefView` is usually a child
+/// of `Progman`; its sibling `WorkerW` is the wallpaper layer.
+fn sibling_wallpaper_workerw(progman: Option<HWND>) -> Option<HWND> {
+    let progman = progman.or_else(find_progman)?;
+    if let Ok(defview) = unsafe { FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None) }
+    {
+        // WorkerW sibling after DefView within Progman...
+        if let Ok(w) = unsafe { FindWindowExW(Some(progman), Some(defview), w!("WorkerW"), None) } {
+            return Some(w);
+        }
+        // ...or any WorkerW after DefView anywhere.
+        if let Ok(w) = unsafe { FindWindowExW(None, Some(defview), w!("WorkerW"), None) } {
+            return Some(w);
         }
     }
+    None
+}
+
+/// Enumerate top-level windows top-to-bottom, building a handle-free snapshot.
+fn shell_snapshot() -> Vec<(ShellSnap, HWND)> {
+    let mut out = Vec::new();
+    let mut current = match unsafe { GetTopWindow(None) } {
+        Ok(h) => h,
+        Err(_) => return out,
+    };
+    let mut z: u32 = 0;
+    loop {
+        let class = class_name(current);
+        let has_def_view =
+            unsafe { FindWindowExW(Some(current), None, w!("SHELLDLL_DefView"), None) }.is_ok();
+        out.push((ShellSnap { class, has_def_view, z }, current));
+        match unsafe { GetWindow(current, GW_HWNDNEXT) } {
+            Ok(next) => current = next,
+            Err(_) => break,
+        }
+        z += 1;
+        if z > 8192 {
+            break; // safety bound
+        }
+    }
+    out
 }
 
 /// Parent the window under WorkerW, or keep it bottom-most if the shell refuses.
@@ -180,9 +274,12 @@ pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
                     (style | WS_CHILD.0 as isize) & !(WS_POPUP.0 as isize),
                 );
                 let rect = virtual_screen_rect();
+                // Do NOT push to the bottom of Progman: SHELLDLL_DefView (opaque
+                // desktop background + icons) would paint over us. Under the
+                // wallpaper-layer WorkerW / parent, keep order; never re-order up
+                // over the icons. (canonical sibling-WorkerW parenting above.)
                 let _ = SetWindowPos(
                     hwnd,
-                    // Do not re-order to the top; stay behind desktop icons/folders.
                     None,
                     0,
                     0,
@@ -191,16 +288,38 @@ pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
                     SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOZORDER,
                 );
             }
-            AttachOutcome::Parented(hwnd)
+            // Verify the parent actually stuck; do not silently claim success.
+            let actual = unsafe { GetParent(hwnd) }.ok().filter(|p| !p.is_invalid());
+            let parent_class = actual.map(class_name).unwrap_or_default();
+            let parented = matches!(parent_class.as_str(), "WorkerW" | "Progman");
+            crate::logger::log(
+                "info",
+                &format!(
+                    "attach SetParent ok; verified={parented} parentClass={parent_class} parent=0x{:X}",
+                    actual.map(|h| h.0 as usize).unwrap_or(0)
+                ),
+            );
+            if parented {
+                AttachOutcome::Parented(hwnd)
+            } else {
+                match fallback_bottom_most(hwnd) {
+                    Ok(()) => AttachOutcome::BottomMost,
+                    Err(err) => AttachOutcome::Failed(format!("parent did not stick: {err}")),
+                }
+            }
         }
-        Err(_) => match fallback_bottom_most(hwnd) {
-            Ok(()) => AttachOutcome::BottomMost,
-            Err(err) => AttachOutcome::Failed(format!("SetParent failed: {err}")),
-        },
+        Err(err) => {
+            crate::logger::log("warn", &format!("attach SetParent failed: {err}"));
+            match fallback_bottom_most(hwnd) {
+                Ok(()) => AttachOutcome::BottomMost,
+                Err(e) => AttachOutcome::Failed(format!("SetParent failed: {err}; {e}")),
+            }
+        }
     }
 }
 
 fn fallback_bottom_most(hwnd: HWND) -> windows::core::Result<()> {
+    crate::logger::log("warn", "attach fallback: no shell parent; bottom-most no-parent (degraded)");
     unsafe {
         let _ = SetParent(hwnd, None);
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -231,14 +350,15 @@ pub fn attach_state(hwnd: HWND) -> AttachState {
     }
     match unsafe { GetParent(hwnd) } {
         Ok(parent) if !parent.is_invalid() => {
-            if class_name(parent) == "WorkerW" {
+            // Wallpaper is parented under WorkerW (canonical) or Progman.
+            if matches!(class_name(parent).as_str(), "WorkerW" | "Progman") {
                 AttachState::Attached
             } else {
                 AttachState::Lost
             }
         }
-        // Fallback mode: no parent, but the window still exists bottom-most.
-        _ => AttachState::Attached,
+        // No shell parent (bottom-most fallback): NOT truly behind the icons.
+        _ => AttachState::Lost,
     }
 }
 
@@ -300,5 +420,113 @@ impl WallpaperSurface {
 impl Drop for WallpaperSurface {
     fn drop(&mut self) {
         destroy_window(self.hwnd);
+    }
+}
+
+/// Flat, handle-free snapshot of one top-level shell window (for testing).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellSnap {
+    /// Win32 class name.
+    pub class: String,
+    /// Has a `SHELLDLL_DefView` child (i.e. hosts the desktop icons).
+    pub has_def_view: bool,
+    /// z-order index: 0 = topmost, increasing = lower.
+    pub z: u32,
+}
+
+/// Which shell window to parent the wallpaper under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParentPick {
+    /// Parent under `Progman`; push the wallpaper below `SHELLDLL_DefView`.
+    Progman,
+    /// Parent under `WorkerW` at this snapshot index (canonical wallpaper worker).
+    WorkerW(usize),
+}
+
+/// Pure parent selection, anchored to `SHELLDLL_DefView`. Never picks a WorkerW
+/// that sits above the icons.
+pub fn choose_wallpaper_parent(snapshot: &[ShellSnap]) -> Option<ParentPick> {
+    // Locate the window that hosts the desktop icons (SHELLDLL_DefView).
+    let dv_idx = snapshot.iter().position(|w| w.has_def_view);
+
+    if let Some(idx) = dv_idx {
+        let holder = &snapshot[idx];
+        // Canonical Windows wallpaper layout: the wallpaper WorkerW is the
+        // WorkerW *directly below* the DefView holder in z-order. Prefer it
+        // over any WorkerW above the icons. (Parenting under Progman is NOT
+        // reliable on Windows 11; a real spawned WorkerW is.)
+        if let Some(w) = workerw_below(snapshot, idx) {
+            return Some(ParentPick::WorkerW(w));
+        }
+        if holder.class == "Progman" {
+            return Some(ParentPick::Progman);
+        }
+    }
+
+    // Safe fallback: parent under Progman if present; never an arbitrary WorkerW.
+    if snapshot.iter().any(|w| w.class == "Progman") {
+        return Some(ParentPick::Progman);
+    }
+    None
+}
+
+/// Index of the WorkerW directly below `idx` in z-order (smallest z > holder.z).
+fn workerw_below(snapshot: &[ShellSnap], idx: usize) -> Option<usize> {
+    let holder_z = snapshot[idx].z;
+    let mut best: Option<(u32, usize)> = None;
+    for (i, w) in snapshot.iter().enumerate() {
+        if i == idx || w.class != "WorkerW" || w.has_def_view || w.z <= holder_z {
+            continue;
+        }
+        best = match best {
+            None => Some((w.z, i)),
+            Some(b) if w.z < b.0 => Some((w.z, i)),
+            other => other,
+        };
+    }
+    best.map(|(_, i)| i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(class: &str, has_def_view: bool, z: u32) -> ShellSnap {
+        ShellSnap { class: class.to_string(), has_def_view, z }
+    }
+
+    #[test]
+    fn defview_under_progman_parents_under_progman() {
+        let s = vec![snap("Shell_TrayWnd", false, 0), snap("WorkerW", false, 60), snap("Progman", true, 170)];
+        assert_eq!(choose_wallpaper_parent(&s), Some(ParentPick::Progman));
+    }
+
+    #[test]
+    fn many_workerw_above_progman_are_not_chosen() {
+        let mut s = vec![snap("Shell_TrayWnd", false, 13)];
+        for (i, z) in [60u32, 62, 71, 115, 119, 122, 124, 125, 133, 135, 136, 137, 139, 153, 158].iter().enumerate() {
+            s.push(snap("WorkerW", false, *z));
+            let _ = i;
+        }
+        s.push(snap("Progman", true, 170));
+        assert_eq!(choose_wallpaper_parent(&s), Some(ParentPick::Progman));
+    }
+
+    #[test]
+    fn defview_under_workerw_picks_workerw_below() {
+        let s = vec![
+            snap("WorkerW", true, 10),
+            snap("WorkerW", false, 12),
+            snap("Progman", false, 20),
+        ];
+        assert_eq!(choose_wallpaper_parent(&s), Some(ParentPick::WorkerW(1)));
+    }
+
+    #[test]
+    fn no_defview_anywhere_is_none_or_progman_not_random_workerw() {
+        let s = vec![snap("WorkerW", false, 60), snap("WorkerW", false, 62)];
+        let got = choose_wallpaper_parent(&s);
+        assert_ne!(got, Some(ParentPick::WorkerW(0)));
+        assert_ne!(got, Some(ParentPick::WorkerW(1)));
     }
 }

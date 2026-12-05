@@ -7,6 +7,12 @@ use serde::{Deserialize, Serialize};
 pub struct SystemSnapshot {
     /// Raw `SHQueryUserNotificationState` value.
     pub notification_state: u32,
+    /// The covering/foreground app is minimized.
+    #[serde(default)]
+    pub minimized: bool,
+    /// Display/monitor is off or session has no presentable screen.
+    #[serde(default)]
+    pub screen_off: bool,
     pub ac_online: bool,
     pub locked: bool,
     pub session_connected: bool,
@@ -15,8 +21,12 @@ pub struct SystemSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PauseReason {
     Fullscreen,
+    /// The covering app is minimized (wallpaper no longer needs rendering under it).
+    Minimized,
     Battery,
     Locked,
+    /// Display/monitor powered off or session has no presentable screen.
+    ScreenOff,
     SessionDisconnected,
 }
 
@@ -30,6 +40,7 @@ pub enum PauseAction {
     Resume,
 }
 
+pub const QUNS_NOT_PRESENT: u32 = 1;
 pub const QUNS_RUNNING_D3D_FULL_SCREEN: u32 = 3;
 pub const QUNS_PRESENTATION_MODE: u32 = 4;
 
@@ -43,6 +54,12 @@ pub fn reasons_for(snap: &SystemSnapshot) -> Vec<PauseReason> {
         || snap.notification_state == QUNS_PRESENTATION_MODE
     {
         reasons.push(PauseReason::Fullscreen);
+    }
+    if snap.minimized {
+        reasons.push(PauseReason::Minimized);
+    }
+    if snap.screen_off || snap.notification_state == QUNS_NOT_PRESENT {
+        reasons.push(PauseReason::ScreenOff);
     }
     if snap.locked {
         reasons.push(PauseReason::Locked);
@@ -59,6 +76,8 @@ pub struct PauseMask {
     pub battery: bool,
     pub fullscreen: bool,
     pub lock: bool,
+    pub minimized: bool,
+    pub screen_off: bool,
 }
 
 impl Default for PauseMask {
@@ -67,6 +86,8 @@ impl Default for PauseMask {
             battery: true,
             fullscreen: true,
             lock: true,
+            minimized: true,
+            screen_off: true,
         }
     }
 }
@@ -81,6 +102,12 @@ pub fn mask_snapshot(mut snap: SystemSnapshot, mask: &PauseMask) -> SystemSnapsh
     }
     if !mask.lock {
         snap.locked = false;
+    }
+    if !mask.minimized {
+        snap.minimized = false;
+    }
+    if !mask.screen_off {
+        snap.screen_off = false;
     }
     snap
 }
@@ -116,6 +143,8 @@ mod tests {
     fn snap() -> SystemSnapshot {
         SystemSnapshot {
             notification_state: 0,
+            minimized: false,
+            screen_off: false,
             ac_online: true,
             locked: false,
             session_connected: true,
@@ -216,6 +245,8 @@ mod tests {
     fn mask_removes_conditions_the_user_disabled() {
         let snap = SystemSnapshot {
             notification_state: QUNS_RUNNING_D3D_FULL_SCREEN,
+            minimized: false,
+            screen_off: false,
             ac_online: false,
             locked: true,
             session_connected: true,
@@ -224,6 +255,8 @@ mod tests {
             battery: false,
             fullscreen: false,
             lock: false,
+            minimized: true,
+            screen_off: true,
         });
         assert!(masked.ac_online);
         assert_eq!(masked.notification_state, 0);
@@ -252,3 +285,47 @@ mod tests {
     }
 }
 
+
+
+#[cfg(test)]
+mod minimized_screenoff_tests {
+    use super::*;
+
+    fn base() -> SystemSnapshot {
+        SystemSnapshot {
+            notification_state: 0,
+            minimized: false,
+            screen_off: false,
+            ac_online: true,
+            locked: false,
+            session_connected: true,
+        }
+    }
+
+    #[test]
+    fn minimized_pauses() {
+        let s = SystemSnapshot { minimized: true, ..base() };
+        let (reasons, action) = decide(&[], &s);
+        assert!(reasons.contains(&PauseReason::Minimized));
+        assert_eq!(action, PauseAction::PauseKeepFrame);
+    }
+
+    #[test]
+    fn screen_off_pauses() {
+        let s = SystemSnapshot { screen_off: true, ..base() };
+        let (reasons, action) = decide(&[], &s);
+        assert!(reasons.contains(&PauseReason::ScreenOff));
+        assert_eq!(action, PauseAction::PauseKeepFrame);
+    }
+
+    #[test]
+    fn quns_not_present_counts_as_screen_off() {
+        let s = SystemSnapshot { notification_state: QUNS_NOT_PRESENT, ..base() };
+        assert!(decide(&[], &s).0.contains(&PauseReason::ScreenOff));
+    }
+
+    #[test]
+    fn neither_minimized_nor_screen_off_resumes() {
+        assert!(decide(&[PauseReason::ScreenOff], &base()).0.is_empty());
+    }
+}

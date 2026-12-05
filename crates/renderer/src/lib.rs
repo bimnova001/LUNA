@@ -11,21 +11,11 @@ pub mod mpv;
 pub mod pause_event;
 pub mod policy;
 
-use windows::Win32::System::Diagnostics::Debug::{
-    SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX, SetErrorMode,
-    THREAD_ERROR_MODE,
-};
-
-/// Suppress every Windows error dialog for this process.
+/// Suppress every Windows error dialog + hang detection for this process.
 ///
-/// # Safety
-/// `SetErrorMode` is a process-wide setting and is safe to call at startup.
+/// Uses the shared `bim_win` implementation, which also calls
+/// `DisableProcessWindowsGhosting()` so no "not responding" dialog can appear.
 pub fn suppress_windows_error_dialogs() {
-    let mask = THREAD_ERROR_MODE(
-        SEM_FAILCRITICALERRORS.0 | SEM_NOGPFAULTERRORBOX.0 | SEM_NOOPENFILEERRORBOX.0,
-    );
-    unsafe {
-        let _ = SetErrorMode(mask);
-    }
+    bim_win::dialogs::suppress_error_dialogs();
 }
 

@@ -18,7 +18,7 @@
             UpgradeCode="c548fbc6-e229-58e3-9d23-78d1778e8fc9"
             Language="!(loc.TauriLanguage)"
             Manufacturer="bimnova"
-            Version="0.1.1">
+            Version="0.1.10">
 
         <Package Id="*"
                  Keywords="Installer"

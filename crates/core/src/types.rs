@@ -20,6 +20,8 @@ pub enum Language {
     En,
 }
 
+fn default_true() -> bool { true }
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -29,6 +31,12 @@ pub struct Settings {
     pub pause_on_battery: bool,
     pub pause_on_fullscreen: bool,
     pub pause_on_lock: bool,
+    /// Pause when a covering app is minimized.
+    #[serde(default = "default_true")]
+    pub pause_on_minimized: bool,
+    /// Pause when the display/monitor is off or the session isn't presentable.
+    #[serde(default = "default_true")]
+    pub pause_on_screen_off: bool,
     pub keep_agent_alive: bool,
     pub spanning: bool,
     pub fit: Fit,
@@ -43,6 +51,8 @@ impl Default for Settings {
             pause_on_battery: true,
             pause_on_fullscreen: true,
             pause_on_lock: true,
+            pause_on_minimized: true,
+            pause_on_screen_off: true,
             keep_agent_alive: true,
             spanning: false,
             fit: Fit::Cover,
