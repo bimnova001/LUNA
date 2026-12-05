@@ -25,6 +25,14 @@
   let pickMonitor = $state<string>("");
   let pickSpan = $state<string>("");
 
+  const TABS: [Tab, string][] = [
+    ["wallpapers", "nav.wallpapers"],
+    ["monitors", "nav.monitors"],
+    ["settings", "nav.settings"],
+    ["status", "nav.status"],
+    ["logs", "nav.logs"],
+  ];
+
   function monKey(m: any) { return m?.key; }
   function monName(m: any) { return m?.key?.device_name ?? "?"; }
   function labelOf(m: any) { return m?.key?.device_name ?? "?"; }
@@ -33,6 +41,14 @@
     const key = monKey(m);
     const a = assignments.find((x: any) => JSON.stringify(x.monitor) === JSON.stringify(key));
     return (a?.wallpaper as string) ?? null;
+  }
+
+  // live renderer status per monitor label (signature: status dot)
+  function rendererFor(label: string): any | null {
+    return renderers.find((r: any) => r.monitor === label) ?? null;
+  }
+  function rendererState(label: string): string {
+    return rendererFor(label)?.state ?? "Stopped";
   }
 
   async function importVideos() {
@@ -136,155 +152,199 @@
   onMount(() => { startPush(); });
 </script>
 
-<main>
-  <header>
-    <img src={logoUrl} alt="LUNA" class="logo" width="28" height="28" />
-    <h1>{t(lang, "app.name")}</h1>
-    {#if !$connected}<span class="badge warn">{t(lang, "status.disconnected")}</span>{/if}
-    {#if paused}<span class="badge">{t(lang, "status.paused")}</span>{/if}
-  </header>
-  {#if $lastError}
-    <p class="badge warn errors" role="alert">{t(lang, "errors.request")}: {t(lang, $lastError) === $lastError ? $lastError : t(lang, $lastError)}</p>
-  {/if}
+<main class="app">
+  <aside class="sidebar" aria-label={t(lang, "nav.wallpapers")}>
+    <div class="brand">
+      <img src={logoUrl} alt="LUNA" class="logo" width="24" height="24" />
+      <span class="wordmark">{t(lang, "app.name")}</span>
+    </div>
 
-  <nav>
-    {#each [
-      ["wallpapers", "nav.wallpapers"],
-      ["monitors", "nav.monitors"],
-      ["settings", "nav.settings"],
-      ["status", "nav.status"],
-      ["logs", "nav.logs"],
-    ] as [k, label]}
-      <button class:active={tab === k} onclick={() => (tab = k as Tab)}>{t(lang, label)}</button>
-    {/each}
-  </nav>
+    <nav aria-label={t(lang, "nav.status")}>
+      {#each TABS as [k, label]}
+        <button class="nav-item" class:active={tab === k} aria-current={tab === k ? "page" : undefined}
+          onclick={() => (tab = k as Tab)}>{t(lang, label)}</button>
+      {/each}
+    </nav>
 
-  <section>
+    <div class="sidebar-foot">
+      <span class="status-line" class:ok={$connected} class:bad={!$connected}>
+        <span class="dot" aria-hidden="true"></span>
+        {$connected ? t(lang, "status.connected") : t(lang, "status.disconnected")}
+      </span>
+      {#if paused}<span class="status-line muted"><span class="dot paused" aria-hidden="true"></span>{t(lang, "status.paused")}</span>{/if}
+    </div>
+  </aside>
+
+  <section class="content" aria-live="polite">
+    {#if $lastError}
+      <p class="notice warn" role="alert">
+        {t(lang, "errors.request")}: {t(lang, $lastError) === $lastError ? $lastError : t(lang, $lastError)}
+      </p>
+    {/if}
+
     {#if tab === "wallpapers"}
-      <div class="row">
-        <button onclick={importVideos}>{t(lang, "wallpapers.import")}</button>
-        <label>{t(lang, "wallpapers.pick_monitor")}
+      <header class="page-head">
+        <h1>{t(lang, "nav.wallpapers")}</h1>
+        <button class="primary" onclick={importVideos}>{t(lang, "wallpapers.import")}</button>
+      </header>
+
+      <div class="toolbar">
+        <label class="field inline">{t(lang, "wallpapers.pick_monitor")}
           <select bind:value={pickMonitor}>
             {#each monitors as m}<option value={labelOf(m)}>{monName(m)}</option>{/each}
           </select>
         </label>
       </div>
-      {#if library.length === 0}<p>{t(lang, "wallpapers.empty")}</p>{/if}
-      <ul class="grid">
-        {#each library as w}
-          <li>
-            {#if thumbSrc(w)}
-              <img class="thumb" src={thumbSrc(w)} alt={t(lang, "wallpapers.thumb")} width="64" height="36" />
-            {/if}
-            <strong>{(w as any).title ?? "?"}</strong>
-            {#if (w as any).blacklisted}<span class="badge warn">{t(lang, "wallpapers.blacklisted")}</span>{/if}
-            {#if (w as any).missing}<span class="badge warn">{t(lang, "wallpapers.missing")}</span>{/if}
-            <div class="small">{(w as any).path}</div>
-            <div class="small">
-              {t(lang, "wallpapers.duration")}: {fmtDuration((w as any).duration_ms)} ·
-              {t(lang, "wallpapers.crash_count")}: {(w as any).crash_count ?? 0}
-            </div>
-            <div class="row">
-              <button onclick={() => assign(monitors.find((m: any) => labelOf(m) === pickMonitor) ?? monitors[0], (w as any).id)}>
-                {t(lang, "wallpapers.assign")}
-              </button>
-              <button onclick={() => removeWallpaper((w as any).id)}>{t(lang, "wallpapers.remove")}</button>
-              {#if (w as any).blacklisted || (w as any).missing}
-                <button onclick={() => recover((w as any).id)}>{t(lang, "status.recover")}</button>
-              {/if}
-            </div>
-          </li>
-        {/each}
-      </ul>
+
+      {#if library.length === 0}
+        <p class="empty">{t(lang, "wallpapers.empty")}</p>
+      {:else}
+        <ul class="grid">
+          {#each library as w}
+            <li class="card">
+              <div class="card-media">
+                {#if thumbSrc(w)}
+                  <img class="thumb" src={thumbSrc(w)} alt={t(lang, "wallpapers.thumb")} />
+                {:else}
+                  <span class="thumb placeholder" aria-hidden="true"></span>
+                {/if}
+                <span class="dot {rendererState(labelOf(monitors.find((m: any) => assignedFor(m) === (w as any).id) ?? {}))}" aria-hidden="true"></span>
+              </div>
+              <div class="card-body">
+                <strong class="title">{(w as any).title ?? "?"}</strong>
+                <div class="meta">
+                  {#if (w as any).blacklisted}<span class="tag warn">{t(lang, "wallpapers.blacklisted")}</span>{/if}
+                  {#if (w as any).missing}<span class="tag warn">{t(lang, "wallpapers.missing")}</span>{/if}
+                </div>
+                <div class="small path">{(w as any).path}</div>
+                <div class="small nums">
+                  {t(lang, "wallpapers.duration")} {fmtDuration((w as any).duration_ms)}
+                  · {t(lang, "wallpapers.crash_count")} {(w as any).crash_count ?? 0}
+                </div>
+                <div class="actions">
+                  <button onclick={() => assign(monitors.find((m: any) => labelOf(m) === pickMonitor) ?? monitors[0], (w as any).id)}>
+                    {t(lang, "wallpapers.assign")}
+                  </button>
+                  {#if (w as any).blacklisted || (w as any).missing}
+                    <button onclick={() => recover((w as any).id)}>{t(lang, "status.recover")}</button>
+                  {/if}
+                  <button class="danger" onclick={() => removeWallpaper((w as any).id)}>{t(lang, "wallpapers.remove")}</button>
+                </div>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
 
     {:else if tab === "monitors"}
-      <label class="row">
+      <header class="page-head"><h1>{t(lang, "nav.monitors")}</h1></header>
+
+      <label class="row check">
         <input type="checkbox" checked={spanning} onchange={(e) => setSetting("spanning", (e.target as HTMLInputElement).checked)} />
         {t(lang, "monitors.spanning")}
       </label>
       {#if spanning}
-        <label>{t(lang, "monitors.spanning_pick")}
+        <label class="field">{t(lang, "monitors.spanning_pick")}
           <select value={spanningWallpaper ?? ""} onchange={(e) => setSpanningPick((e.target as HTMLSelectElement).value || null)}>
             <option value="">{t(lang, "monitors.none_pick")}</option>
             {#each library as w}<option value={(w as any).id}>{(w as any).title}</option>{/each}
           </select>
         </label>
       {/if}
-      <ul>
+
+      <ul class="list">
         {#each monitors as m}
-          <li>
-            <strong>{monName(m)}</strong>
-            {t(lang, "monitors.geometry")}: {(m as any).w},{(m as any).h} @{(m as any).x},{(m as any).y} {t(lang, "monitors.dpi")}={(m as any).dpi}
-            {t(lang, "monitors.key")}: <span class="small">{JSON.stringify(monKey(m))}</span>
+          <li class="monitor">
+            <div class="monitor-head">
+              <span class="dot {rendererState(labelOf(m))}" aria-hidden="true"></span>
+              <strong>{monName(m)}</strong>
+              <span class="small nums">{(m as any).w}×{(m as any).h} @{(m as any).x},{(m as any).y} · {t(lang, "monitors.dpi")} {(m as any).dpi}</span>
+            </div>
+            <div class="small path">{t(lang, "monitors.key")} {JSON.stringify(monKey(m))}</div>
             {#if !spanning}
-              <select value={assignedFor(m) ?? ""} onchange={(e) => assign(m, (e.target as HTMLSelectElement).value || null)}>
-                <option value="">{t(lang, "monitors.none_pick")}</option>
-                {#each library as w}<option value={(w as any).id}>{(w as any).title}</option>{/each}
-              </select>
+              <label class="field">{t(lang, "wallpapers.assign")}
+                <select value={assignedFor(m) ?? ""} onchange={(e) => assign(m, (e.target as HTMLSelectElement).value || null)}>
+                  <option value="">{t(lang, "monitors.none_pick")}</option>
+                  {#each library as w}<option value={(w as any).id}>{(w as any).title}</option>{/each}
+                </select>
+              </label>
             {/if}
           </li>
         {/each}
       </ul>
 
     {:else if tab === "settings"}
+      <header class="page-head">
+        <h1>{t(lang, "nav.settings")}</h1>
+        <button onclick={resetSettings}>{t(lang, "settings.reset")}</button>
+      </header>
+
       <div class="form">
-        <label>{t(lang, "settings.language")}
+        <label class="field">{t(lang, "settings.language")}
           <select value={lang} onchange={(e) => setLanguage((e.target as HTMLSelectElement).value as Lang)}>
             <option value="th">{t(lang, "settings.lang_th")}</option><option value="en">{t(lang, "settings.lang_en")}</option>
           </select>
         </label>
-        <label>{t(lang, "settings.fps")}
+        <label class="field">{t(lang, "settings.fps")}
           <select value={($agentState?.settings as any)?.fps_cap ?? "Fps30"} onchange={(e) => setSetting("fps_cap", (e.target as HTMLSelectElement).value)}>
             <option value="Fps30">{t(lang, "settings.fps30")}</option><option value="Fps60">{t(lang, "settings.fps60")}</option><option value="Source">{t(lang, "settings.fps_source")}</option>
           </select>
         </label>
-        <label>{t(lang, "settings.fit")}
+        <label class="field">{t(lang, "settings.fit")}
           <select value={($agentState?.settings as any)?.fit ?? "cover"} onchange={(e) => setSetting("fit", (e.target as HTMLSelectElement).value)}>
             <option value="cover">{t(lang, "settings.fit_cover")}</option><option value="contain">{t(lang, "settings.fit_contain")}</option>
             <option value="stretch">{t(lang, "settings.fit_stretch")}</option><option value="original">{t(lang, "settings.fit_original")}</option>
           </select>
         </label>
-        {#each [
-          ["pause_on_battery", "settings.pause_battery"],
-          ["pause_on_fullscreen", "settings.pause_fullscreen"],
-          ["pause_on_lock", "settings.pause_lock"],
-          ["start_with_windows", "settings.start_with_windows"],
-          ["keep_agent_alive", "settings.keep_agent_alive"],
-          ["spanning", "settings.spanning"],
-        ] as [k, label]}
-          <label class="row">
-            <input type="checkbox" checked={!!(($agentState?.settings as any)?.[k])} onchange={(e) => setSetting(k, (e.target as HTMLInputElement).checked)} />
-            {t(lang, label)}
-          </label>
-        {/each}
-        <button onclick={resetSettings}>{t(lang, "settings.reset")}</button>
+
+        <fieldset class="checks">
+          {#each [
+            ["pause_on_battery", "settings.pause_battery"],
+            ["pause_on_fullscreen", "settings.pause_fullscreen"],
+            ["pause_on_lock", "settings.pause_lock"],
+            ["start_with_windows", "settings.start_with_windows"],
+            ["keep_agent_alive", "settings.keep_agent_alive"],
+            ["spanning", "settings.spanning"],
+          ] as [k, label]}
+            <label class="row check">
+              <input type="checkbox" checked={!!(($agentState?.settings as any)?.[k])} onchange={(e) => setSetting(k, (e.target as HTMLInputElement).checked)} />
+              {t(lang, label)}
+            </label>
+          {/each}
+        </fieldset>
       </div>
 
     {:else if tab === "status"}
-      <div class="row">
-        <button onclick={() => pauseResume(!paused)}>{paused ? t(lang, "status.resume") : t(lang, "status.pause")}</button>
+      <header class="page-head"><h1>{t(lang, "nav.status")}</h1></header>
+
+      <div class="actions">
+        <button class="primary" onclick={() => pauseResume(!paused)}>{paused ? t(lang, "status.resume") : t(lang, "status.pause")}</button>
         <button onclick={loadMetrics}>{t(lang, "logs.refresh")}</button>
       </div>
+
       {#if metrics.length}
-        <h3>{t(lang, "status.running")} / {t(lang, "status.metrics")}</h3>
-        <ul>
+        <h2>{t(lang, "status.running")} · {t(lang, "status.metrics")}</h2>
+        <ul class="list">
           {#each metrics as m}
-            <li>
-              {t(lang, "status.monitor")}={(m as any).monitor} —
-              {t(lang, "status.fps")}={((m as any).snapshot?.fps ?? 0).toFixed(1)}
-              {t(lang, "status.rss")}={Math.round(((m as any).snapshot?.rss_bytes ?? 0) / 1048576)}MB
-              {t(lang, "status.vram")}={Math.round(((m as any).snapshot?.vram_bytes ?? 0) / 1048576)}MB
-              {t(lang, "status.uptime")}={((m as any).snapshot?.uptime_secs ?? 0)}s
+            <li class="nums">
+              <span class="dot Running" aria-hidden="true"></span>
+              {t(lang, "status.monitor")} {(m as any).monitor}
+              · {t(lang, "status.fps")} {((m as any).snapshot?.fps ?? 0).toFixed(1)}
+              · {t(lang, "status.rss")} {Math.round(((m as any).snapshot?.rss_bytes ?? 0) / 1048576)}MB
+              · {t(lang, "status.vram")} {Math.round(((m as any).snapshot?.vram_bytes ?? 0) / 1048576)}MB
+              · {t(lang, "status.uptime")} {((m as any).snapshot?.uptime_secs ?? 0)}s
             </li>
           {/each}
         </ul>
       {/if}
-      <ul>
+
+      <ul class="list">
         {#each renderers as r}
           <li>
-            {t(lang, "status.monitor")}={(r as any).monitor} — {t(lang, "status.state")}={(r as any).state}
-            {t(lang, "status.pid")}={(r as any).pid ?? t(lang, "status.none")} {t(lang, "status.attempt")}={(r as any).attempt}
-            {#if (r as any).blacklisted}<span class="badge warn">{t(lang, "status.blacklisted")}</span>{/if}
+            <span class="dot {(r as any).state}" aria-hidden="true"></span>
+            {t(lang, "status.monitor")} {(r as any).monitor} · {t(lang, "status.state")} {(r as any).state}
+            · {t(lang, "status.pid")} {(r as any).pid ?? t(lang, "status.none")} · {t(lang, "status.attempt")} {(r as any).attempt}
+            {#if (r as any).blacklisted}<span class="tag warn">{t(lang, "status.blacklisted")}</span>{/if}
             {#if (r as any).state === "GaveUp" || (r as any).state === "Stopped" || (r as any).blacklisted}
               <button onclick={() => recoverWallpaperFor((r as any).monitor)}>{t(lang, "status.recover")}</button>
             {/if}
@@ -293,37 +353,126 @@
       </ul>
 
     {:else if tab === "logs"}
-      <button onclick={loadLogs}>{t(lang, "logs.refresh")}</button>
+      <header class="page-head">
+        <h1>{t(lang, "nav.logs")}</h1>
+        <button onclick={loadLogs}>{t(lang, "logs.refresh")}</button>
+      </header>
       <pre class="logs">{logs.join("\n")}</pre>
     {/if}
   </section>
 </main>
 
 <style>
-  :global(body) { margin: 0; font-family: system-ui, "Segoe UI", sans-serif; color: #0b1020; background: #f7f5ef; }
-  main { padding: 12px; }
-  header { display: flex; align-items: center; gap: 10px; }
-  h1 { font-size: 18px; margin: 0; }
-  nav { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
-  button.active { background: #1a2247; color: #f6e9c8; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
-  .grid { list-style: none; padding: 0; display: grid; gap: 8px; }
-  .grid li { border: 1px solid #ddd; border-radius: 8px; padding: 8px; background: #fff; }
-  .small { font-size: 11px; opacity: .6; word-break: break-all; }
-  .badge { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #e5e0d2; }
-  .badge.warn { background: #f3c9c4; }
-  .thumb { border-radius: 4px; object-fit: cover; margin-right: 6px; vertical-align: middle; }
-  .errors { display: block; margin: 6px 0; }
+  /* LUNA design tokens — one tinted neutral ramp + one accent; 4px grid; quiet chrome */
+  :global(:root) {
+    --bg: #f4f3ef; --surface: #ffffff; --raised: #faf9f6;
+    --ink: #0c0f1a; --ink-2: #4a4f5e; --muted: #6a7080;
+    --line: rgba(12, 15, 26, 0.10);
+    --accent: #1a2247; --accent-ink: #f6e9c8; --accent-soft: rgba(26, 34, 71, 0.10);
+    --warn-bg: #f6e3df; --warn-ink: #8a2f23;
+    --ok: #2e7d54; --bad: #b3261e; --paused: #b08a3e;
+    --radius: 10px; --radius-sm: 7px;
+    --font: system-ui, "Segoe UI", sans-serif;
+  }
+  :global(html, body) { height: 100%; }
+  :global(body) { margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg); font-size: 14px; line-height: 1.5; }
+  :global(*) { box-sizing: border-box; }
+  :global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  .app { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+
+  .sidebar {
+    background: var(--surface); border-right: 1px solid var(--line);
+    padding: 16px; display: flex; flex-direction: column; gap: 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 4px 4px 8px; }
   .logo { border-radius: 6px; }
-  .form { display: grid; gap: 8px; }
-  .logs { white-space: pre-wrap; font-size: 11px; max-height: 50vh; overflow: auto; background: #fff; padding: 8px; border-radius: 8px; }
+  .wordmark { font-weight: 600; font-size: 15px; letter-spacing: 0.01em; }
+
+  nav { display: flex; flex-direction: column; gap: 4px; }
+  .nav-item {
+    display: block; width: 100%; text-align: left; border: 0; background: transparent;
+    color: var(--ink-2); padding: 8px 10px; border-radius: var(--radius-sm); font: inherit; cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .nav-item:hover { background: var(--accent-soft); color: var(--ink); }
+  .nav-item.active { background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+
+  .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+  .status-line { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 12px; }
+  .status-line.muted { color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+  .status-line.ok .dot { background: var(--ok); }
+  .status-line.bad .dot { background: var(--bad); }
+  .dot.Running { background: var(--ok); }
+  .dot.Starting { background: var(--paused); }
+  .dot.Stopped { background: var(--muted); }
+  .dot.GaveUp { background: var(--bad); }
+  .dot.paused { background: var(--paused); }
+
+  .content { padding: 24px 28px; max-width: 1440px; }
+  .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0; }
+  h2 { font-size: 14px; font-weight: 600; margin: 16px 0 8px; color: var(--ink-2); }
+
+  .notice { padding: 10px 12px; border-radius: var(--radius-sm); margin: 0 0 16px; }
+  .notice.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .empty { color: var(--muted); padding: 24px 0; }
+
+  button {
+    font: inherit; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    padding: 7px 12px; border-radius: var(--radius-sm); cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  button:hover { background: var(--accent-soft); border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 500; }
+  button.primary:hover { filter: brightness(1.06); }
+  button.danger { color: var(--warn-ink); border-color: var(--warn-bg); }
+  button.danger:hover { background: var(--warn-bg); border-color: var(--warn-ink); }
+
+  .toolbar { margin-bottom: 16px; }
+  .field { display: flex; flex-direction: column; gap: 6px; color: var(--ink-2); font-size: 13px; }
+  .field.inline { flex-direction: row; align-items: center; gap: 8px; }
+  select, input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 7px 8px; }
+  select { min-width: 140px; }
+
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .check { color: var(--ink); font-size: 14px; padding: 6px 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+
+  .grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); }
+  .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
+  .card-media { position: relative; aspect-ratio: 16 / 9; background: var(--raised); }
+  .card-media .dot { position: absolute; top: 8px; right: 8px; box-shadow: 0 0 0 2px var(--surface); }
+  .thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb.placeholder { width: 100%; height: 100%; background: var(--raised); }
+  .card-body { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .title { font-weight: 600; word-break: break-word; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--ink-2); }
+  .tag.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .small { font-size: 12px; color: var(--muted); }
+  .path { word-break: break-all; }
+  .nums { font-variant-numeric: tabular-nums; }
+  .card .actions { margin-top: 4px; }
+  .card .actions button { font-size: 12px; padding: 5px 9px; }
+
+  .list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .list li { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .monitor-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .form { display: grid; gap: 14px; max-width: 520px; }
+  .checks { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; display: grid; gap: 4px; }
+  fieldset { min-width: 0; }
+
+  .logs { white-space: pre-wrap; font-size: 12px; max-height: 60vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); padding: 12px; border-radius: var(--radius); font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+    nav { flex-direction: row; flex-wrap: wrap; }
+    .nav-item { width: auto; }
+    .content { padding: 16px; }
+  }
 </style>
-
-
-
-
-
-
-
-
-
