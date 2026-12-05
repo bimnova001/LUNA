@@ -179,8 +179,8 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 |-------|------|--------|
 | 0 | spec + stack selection (Tauri 2, libmpv, kill-on-close, supervisor) | done |
 | 1 | renderer core: WorkerW + libmpv + D3D11 + pause + metrics + soak (60 min green) | done |
-| 2 | `agent.exe` + tray + `keeper.exe` + IPC v2 + library + spanning; reviews; smoke; RSS budgets | done |
-| 3 | `gui.exe` LUNA (Tauri 2): library UI, per-monitor assign, spanning, settings, Thai/English, push events, keeper wiring | in progress |
+| 2 | `agent.exe` + tray + `keeper.exe` + IPC v3 + library + spanning; reviews; smoke; RSS budgets | done |
+| 3 | `gui.exe` LUNA (Tauri 2): library UI, per-monitor assign, spanning, settings, Thai/English, push events, keeper wiring | done |
 
 ## Contributing
 
