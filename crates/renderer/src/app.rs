@@ -300,25 +300,36 @@ fn is_foreground_fullscreen() -> bool {
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.is_invalid() { return false; }
     let class = crate::desktop::class_name(hwnd);
-    if matches!(class.as_str(), "BimWallpaper" | "WorkerW" | "Progman" | "Shell_TrayWnd" | "Button" | "TextInputHost" | "") { return false; }
+    if matches!(class.as_str(), "BimWallpaper" | "WorkerW" | "Progman" | "Shell_TrayWnd" | "Button" | "TextInputHost" | "Windows.UI.Core.CoreWindow" | "") { return false; }
     let mut pid: u32 = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
     if pid == std::process::id() { return false; }
     if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() { return false; }
+        // skip tool/non-activating helper windows (e.g. IME)
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+        let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+        let tool = (WS_EX_TOOLWINDOW.0 as isize) != 0 && (ex & (WS_EX_TOOLWINDOW.0 as isize)) != 0;
+        let noact = (WS_EX_NOACTIVATE.0 as isize) != 0 && (ex & (WS_EX_NOACTIVATE.0 as isize)) != 0;
+        if tool || noact { return false; }
+    }
     let mut rect = RECT::default();
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() { return false; }
-    // Prefer the real frame bounds (excludes invisible resize borders; robust for maximized/DPI-unaware apps).
+    let mut ext = rect;
     {
         use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
-        let mut ext = RECT::default();
-        let r = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut ext as *mut RECT as *mut core::ffi::c_void, std::mem::size_of::<RECT>() as u32) };
-        if r.is_ok() { rect = ext; }
+        let mut e = RECT::default();
+        if unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut e as *mut RECT as *mut core::ffi::c_void, std::mem::size_of::<RECT>() as u32) }.is_ok() { ext = e; }
     }
     let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
     if !unsafe { GetMonitorInfoW(hmon, &mut info.monitorInfo) }.as_bool() { return false; }
-    rect_covers(rect, info.monitorInfo.rcWork) || rect_covers(rect, info.monitorInfo.rcMonitor) || unsafe { IsZoomed(hwnd) }.as_bool()
+    rect_covers(rect, info.monitorInfo.rcWork)
+        || rect_covers(rect, info.monitorInfo.rcMonitor)
+        || rect_covers(ext, info.monitorInfo.rcWork)
+        || rect_covers(ext, info.monitorInfo.rcMonitor)
+        || unsafe { IsZoomed(hwnd) }.as_bool()
 }
 
 /// Pause-on-minimize: scan top-level windows for any user app that `IsIconic`.
