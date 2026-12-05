@@ -29,7 +29,7 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
     // One agent per session. The handle stays alive for the whole run.
     let Some(_mutex) = single_instance::acquire(ipc_server::session_id()) else {
         log(&log_path, "another agent already owns this session; exiting");
-        return 0;
+        return single_instance::SECOND_INSTANCE_EXIT_CODE;
     };
 
     let (state, warning) = AgentState::load(&cfg_dir);

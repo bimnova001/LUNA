@@ -72,11 +72,13 @@ impl Drop for Armed {
 /// Try to become the single armed keeper for `name`. `None` if another
 /// process already holds it (`ERROR_ALREADY_EXISTS`) or creation fails.
 pub fn try_acquire_armed(name: &str) -> Option<Armed> {
-    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, SetLastError, WIN32_ERROR};
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::core::PCWSTR;
 
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: reset last-error before the call.
+    unsafe { SetLastError(WIN32_ERROR(0)) };
     // SAFETY: name is a valid NUL-terminated UTF-16 buffer; no inherit.
     let handle = unsafe { CreateMutexW(None, true, PCWSTR(wide.as_ptr())) }.ok()?;
     // SAFETY: reading last-error immediately after the call.

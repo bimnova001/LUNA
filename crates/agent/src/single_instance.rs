@@ -4,6 +4,10 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, HANDLE, WIN3
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::HSTRING;
 
+/// Exit code for a second instance: clean `0` (not an error; no dialog;
+/// keeper must not treat it as a crash). Task 6 `single_instance→0`.
+pub const SECOND_INSTANCE_EXIT_CODE: i32 = 0;
+
 /// Take the session mutex. `None` means another agent already owns it.
 ///
 /// The returned handle must be kept alive for as long as this process is the
