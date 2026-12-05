@@ -5,7 +5,7 @@
 <h1 align="center">LUNA</h1>
 
 <p align="center">
-  <b>Video wallpapers behind your Windows desktop icons — low RAM, no crashes, no error dialogs.</b>
+  <b>Video wallpapers behind your Windows desktop icons โ€” low RAM, no crashes, no error dialogs.</b>
 </p>
 
 <p align="center">
@@ -43,6 +43,11 @@ to crash, leak memory, or pop up a dialog.**
   recover automatically with no duplicate windows.
 - **Assign + auto-pause.** Pick a different video per monitor. Pause on battery, on fullscreen
   apps/games, or when the session is locked; toggle from the tray. Pause never restarts anything.
+  Pause-on-fullscreen pauses when **any** app is covering the screen โ€” maximized (`rcWork`) or
+  true-fullscreen (`rcMonitor`), including UWP/`ApplicationFrameWindow` apps โ€” in **any z-order
+  position**, even with a small windowed app on top; it resumes when nothing covers the screen.
+  Shell/wallpaper windows, invisible tool/non-activating helpers, and the IME (`TextInputHost` /
+  `Windows.UI.Core.CoreWindow`) never trigger it.
 - **Thai by default.** UI language Thai first; English available. `LUNA` tray icon with a localized
   menu.
 - **Tidy.** Config in `%APPDATA%\BIMWallpaper`, logs in `%LOCALAPPDATA%\BIMWallpaper\logs`
@@ -51,11 +56,19 @@ to crash, leak memory, or pop up a dialog.**
 
 ## Screenshot
 
-gui.exe LUNA (Tauri 2) ships in Phase 3.
+`gui.exe` **LUNA** (Tauri 2):
+
+![LUNA app screenshot](assets/luna-screenshot.png)
+
+Project-parts flowchart (also [docs/flowchart.html](docs/flowchart.html) · exported image [docs/flowchart.png](docs/flowchart.png)):
+
+![LUNA project-parts flowchart](docs/flowchart.png)
 
 ## Download & install
 
-Build from source (below) and run `agent.exe`; the tray icon appears. A production installer
+**Prebuilt:** download the latest **LUNA MSI** (+ NSIS) from **[GitHub Releases](https://github.com/bimnova001/LUNA/releases)**.
+
+Or build from source (below) and run `agent.exe`; the tray icon appears. A production installer
 (MSI + NSIS) bundling agent + renderer + keeper + `gui.exe` + LGPLv2.1+ `libmpv-2.dll` + ffmpeg +
 licenses can be built with `pwsh tools/build-installer.ps1 -MpvDir <LGPL-mpv-dir>`; **verify it by
 installing and launching on a clean Windows machine before publishing.**
@@ -64,13 +77,13 @@ Wallpapers are managed over IPC; `gui.exe` (LUNA, Tauri 2) ships in Phase 3.
 Requirements: **Windows 10 1903+ / Windows 11 (x86_64)**, `libmpv-2.dll` beside the executables
 (shipped build **must** vendor an **LGPLv2.1+** build; `pwsh tools/fetch-mpv.ps1 -Lgpl` uses a documented
 LGPL source + best-effort marker scan, **not** proof of no-GPL linkage; the default dev fetch grabs a GPL
-build — **do not** publish binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
+build โ€” **do not** publish binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
 WebView2 (Evergreen) for the GUI.
 
 ## Build
 
 ```powershell
-# dev libmpv (DEV ONLY — GPL; see note above)
+# dev libmpv (DEV ONLY โ€” GPL; see note above)
 pwsh tools/fetch-mpv.ps1
 
 cargo check --workspace
@@ -96,37 +109,40 @@ pwsh tools/measure-agent.ps1 -Dir <config-dir> -Seconds 60   # agent RSS budget
 pwsh tools/measure.ps1 -Video <mp4> -Seconds 60              # renderer RSS/VRAM budget
 ```
 
+### Build the MSI installer
+
+```powershell
+# release-build agent + renderer + keeper, stage them + libmpv + ffmpeg + licenses,
+# build the frontend, and produce a single Tauri MSI (+ NSIS) under target\release\bundle.
+pwsh tools/build-installer.ps1 -MpvDir D:\wallpaperengine_bim\vendor\mpv-lgpl\dev
+# LUNA_<version>_x64_en-US.msi  ->  target\release\bundle\msi\
+# optional: -Version <semver> (bump for MSI MajorUpgrade; also sets package.json), -FfmpegDir <dir>, -SkipMpv / -DevGpl (local testing only)
+```
+
+`tools/build-installer.ps1` is honest about what it does **not** verify: a publishable build needs an
+**LGPLv2.1+** `libmpv-2.dll` (`pwsh tools/fetch-mpv.ps1 -Lgpl`; `-MpvDir vendor\mpv-lgpl\dev`, **not** the
+GPL sandbox `vendor\mpv\dev` โ€” local testing only); LGPL linkage is **not** auto-verified (legal review
+required); and the produced MSI/NSIS **must be installed and launched on a clean Windows machine** before
+publishing. MSI upgrades use a stable `UpgradeCode` with `AllowSameVersionUpgrades`/`AllowDowngrades`
+(`crates/gui/wix/main.wxs`); user data/config/autostart are preserved. See `PRODUCTION.md`.
+
 ## Architecture
 
 Four small processes; only `agent.exe` owns state; renderers are dumb; everything talks a length-
-prefixed JSON protocol (`PROTOCOL_VERSION = 2`) over a per-session named pipe.
+prefixed JSON protocol (`PROTOCOL_VERSION = 3`) over a per-session named pipe.
 
-```
-        +---------------+   named pipe (request/response + push)
-        |   gui.exe     |  <-------------------------> +-----------------+
-        |  LUNA (Tauri2)|                             |   agent.exe     |
-        |  RAM ~= 0 when|                             |  LUNA agent     |
-        |  closed       |                             |  tray (Thai)    |
-        +---------------+                             |  config/library |
-                                                      |  supervisor     |
-                                                      +-------+---------+
-                                                              | spawn + kill-on-close job
-                                                              v
-                                     +----------------------------------+
-                                     |  renderer.exe  (one per monitor) |
-                                     |  WorkerW attach + libmpv + D3D11 |
-                                     +----------------------------------+
-        keeper.exe (~3 MB, opt-in) waits on agent pid; restarts agent on crash (budget 5 / 10 min)
-```
+![LUNA Architecture](docs/architecture.png)
 
-- **agent.exe** — tray, config, library, monitor identity, pause, single instance, autostart, IPC.
-- **renderer.exe** — attach under `SHELLDLL_DefView`, `wid` embed, `vo=gpu-next`, `gpu-api=d3d11`,
+Source: [docs/architecture.html](docs/architecture.html) (also exported [docs/architecture.png](docs/architecture.png)).
+
+- **agent.exe** โ€” tray, config, library, monitor identity, pause, single instance, autostart, IPC.
+- **renderer.exe** โ€” attach under `SHELLDLL_DefView`, `wid` embed, `vo=gpu-next`, `gpu-api=d3d11`,
   `hwdec=d3d11va`, `--loop-file=inf --mute=yes`, `swapchain-depth=1`, no cache, 2 decode threads;
   optional named **pause event**; emits `Metrics` + `Ready`.
-- **keeper.exe** — one-shot watchdog (Phase 2) / looping supervisor; `CREATE_NO_WINDOW`.
-- **gui.exe** — Tauri 2 client; holds no authoritative state (Phase 3).
+- **keeper.exe** โ€” one-shot watchdog (Phase 2) / looping supervisor; `CREATE_NO_WINDOW`.
+- **gui.exe** โ€” Tauri 2 client; holds no authoritative state (Phase 3).
 
-## IPC (pipe `\\.\pipe\bim-wallpaper-<session>`, `PROTOCOL_VERSION = 2`)
+## IPC (pipe `\\.\pipe\bim-wallpaper-<session>`, `PROTOCOL_VERSION = 3`)
 
 Requests: `Hello`, `GetState`, `GetMetrics`, `ImportVideos`, `RemoveWallpaper`, `Assign`,
 `SetSpanning`, `SetSettings`, `Pause`, `Resume`, `GetLogs`, `Shutdown`.
@@ -142,11 +158,16 @@ crates/
   renderer/                WorkerW + libmpv + D3D11 + pause policy + metrics   (Phase 1)
   agent/                   pure state machine + Win32 shell + tray + keeper IO  (Phase 2)
   keeper/                  watchdog                                             (Phase 2)
-  ipc/                     protocol v2 + framed named pipes                     (Phase 2)
+  ipc/                     protocol v3 + framed named pipes                     (Phase 2)
   core/                    config store + library + logfile + monitor identity  (Phase 2)
   win/                     shared Win32 (monitors, no-dialog)                   (Phase 2)
   testkit/                 fake child process for supervisor tests              (Phase 2)
 assets/luna.svg            LUNA logo (MIT)
+docs/architecture.html     LUNA Architecture flowchart (4 processes + IPC + keeper; self-contained)
+docs/architecture.png      architecture flowchart exported as image (PNG; inlined in ## Architecture)
+docs/flowchart.html        project-parts flowchart (self-contained; open in a browser)
+docs/flowchart.png         flowchart exported as image (PNG, diagram-only; also inlined above)
+assets/luna-screenshot.png LUNA app screenshot
 docs/superpowers/specs/    design docs
 docs/superpowers/plans/    Phase 1 + Phase 2 (+ Phase 3) plans
 tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
@@ -173,10 +194,11 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 
 ## License
 
-[MIT](LICENSE) © 2026 BIM Nova. libmpv is a separate library under its own license — release
+[MIT](LICENSE) ยฉ 2026 BIM Nova. libmpv is a separate library under its own license โ€” release
 builds **must** use an LGPLv2.1+ libmpv build; `pwsh tools/fetch-mpv.ps1 -Lgpl` sources one from a
-documented LGPL release + best-effort marker scan (**not** proof of no-GPL linkage — verify + ship
+documented LGPL release + best-effort marker scan (**not** proof of no-GPL linkage โ€” verify + ship
 licenses + legal review); the default `fetch-mpv.ps1` dev fetch pulls
 a GPL build for local testing only.
+
 
 

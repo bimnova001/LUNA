@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LUNA Architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper: #f4f3ef; --surface: #ffffff; --ink: #0c0f1a; --muted: #6a7080;
+      --line: rgba(12,15,26,0.14); --accent: #1a2247; --accent-tint: rgba(26,34,71,0.08);
+      --font-sans: 'Geist', system-ui, "Segoe UI", sans-serif; --font-serif: 'Instrument Serif', serif; --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--paper); color: var(--ink); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1100px; width: 100%; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    .diagram { overflow-x: auto; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · LUNA</p>
+    <h1>LUNA Architecture</h1>
+    <div class="diagram">
+    <svg viewBox="0 0 960 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="luna-arch-title luna-arch-desc">
+      <title id="luna-arch-title">LUNA Architecture</title>
+      <desc id="luna-arch-desc">Four small processes; only agent.exe owns state; renderers are dumb; length-prefixed JSON over a per-session named pipe (PROTOCOL_VERSION 3). gui.exe connects to agent.exe over a named pipe; agent spawns one renderer.exe per monitor with a kill-on-close job; keeper.exe waits on agent pid and restarts it on crash.</desc>
+      <defs>
+        <pattern id="luna-arch-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(12,15,26,0.10)"/></pattern>
+        <marker id="luna-arch-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6a7080"/></marker>
+        <marker id="luna-arch-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1a2247"/></marker>
+      </defs>
+      <rect width="100%" height="100%" fill="#f4f3ef"/>
+      <rect width="100%" height="100%" fill="url(#luna-arch-dots)" opacity="0.5"/>
+
+      <!-- ARROWS first -->
+      <!-- gui -> pipe (accent) -->
+      <line x1="200" y1="96" x2="280" y2="96" stroke="#1a2247" stroke-width="1.4" marker-end="url(#luna-arch-arrow-accent)"/>
+      <!-- pipe -> agent (accent) -->
+      <line x1="528" y1="96" x2="592" y2="96" stroke="#1a2247" stroke-width="1.4" marker-end="url(#luna-arch-arrow-accent)"/>
+      <!-- pipe -> gui push/response (dashed) -->
+      <line x1="280" y1="120" x2="200" y2="120" stroke="#6a7080" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#luna-arch-arrow)"/>
+      <!-- agent -> pipe response -->
+      <line x1="592" y1="120" x2="528" y2="120" stroke="#6a7080" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#luna-arch-arrow)"/>
+      <!-- agent -> renderer spawn + kill-on-close job (down) -->
+      <line x1="680" y1="136" x2="680" y2="240" stroke="#6a7080" stroke-width="1.2" marker-end="url(#luna-arch-arrow)"/>
+      <!-- keeper -> agent restart on crash (orthogonal elbow, enter agent bottom-left) -->
+      <path d="M412,240 V184 H544 V136" fill="none" stroke="#6a7080" stroke-width="1.2" marker-end="url(#luna-arch-arrow)"/>
+
+      <!-- arrow labels (masked) -->
+      <rect x="208" y="80" width="64" height="12" rx="2" fill="#f4f3ef"/>
+      <text x="240" y="89" fill="#1a2247" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.1em">REQUEST</text>
+      <rect x="432" y="80" width="96" height="12" rx="2" fill="#f4f3ef"/>
+      <text x="480" y="89" fill="#1a2247" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.1em">LENGTH-PREFIXED</text>
+      <rect x="224" y="126" width="56" height="12" rx="2" fill="#f4f3ef"/>
+      <text x="252" y="135" fill="#6a7080" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.1em">RESP+PUSH</text>
+      <rect x="560" y="184" width="144" height="12" rx="2" fill="#f4f3ef"/>
+      <text x="632" y="193" fill="#6a7080" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.1em">SPAWN + KILL-ON-CLOSE</text>
+      <rect x="452" y="188" width="72" height="12" rx="2" fill="#f4f3ef"/>
+      <text x="488" y="197" fill="#6a7080" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.1em">RESTART</text>
+
+      <!-- NODES -->
+      <!-- gui.exe -->
+      <rect x="24" y="56" width="176" height="80" rx="6" fill="rgba(26,34,71,0.08)" stroke="#1a2247" stroke-width="1.4"/>
+      <text x="112" y="88" fill="#0c0f1a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">gui.exe · LUNA</text>
+      <text x="112" y="106" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Tauri 2</text>
+      <text x="112" y="120" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">RAM ~= 0 when closed</text>
+
+      <!-- named pipe -->
+      <rect x="280" y="56" width="248" height="80" rx="6" fill="#ffffff" stroke="rgba(12,15,26,0.14)" stroke-width="1"/>
+      <text x="404" y="88" fill="#0c0f1a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">named pipe · IPC</text>
+      <text x="404" y="106" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">length-prefixed JSON</text>
+      <text x="404" y="120" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">PROTOCOL_VERSION = 3</text>
+
+      <!-- agent.exe -->
+      <rect x="592" y="56" width="176" height="80" rx="6" fill="rgba(26,34,71,0.08)" stroke="#1a2247" stroke-width="1.4"/>
+      <text x="680" y="88" fill="#0c0f1a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">agent.exe</text>
+      <text x="680" y="104" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">only owner of state</text>
+      <text x="680" y="118" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">tray · config · supervisor</text>
+
+      <!-- renderer.exe -->
+      <rect x="592" y="240" width="176" height="80" rx="6" fill="#ffffff" stroke="rgba(12,15,26,0.14)" stroke-width="1"/>
+      <text x="680" y="270" fill="#0c0f1a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">renderer.exe</text>
+      <text x="680" y="288" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">one per monitor · dumb</text>
+      <text x="680" y="302" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">WorkerW + libmpv + D3D11</text>
+
+      <!-- keeper.exe -->
+      <rect x="300" y="240" width="224" height="80" rx="6" fill="#ffffff" stroke="rgba(12,15,26,0.14)" stroke-width="1"/>
+      <text x="412" y="270" fill="#0c0f1a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">keeper.exe · ~3 MB</text>
+      <text x="412" y="288" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">opt-in watchdog</text>
+      <text x="412" y="302" fill="#6a7080" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">waits on agent pid · budget 5 / 10 min</text>
+    </svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -133,6 +133,8 @@ pub fn library_candidates() -> Vec<PathBuf> {
         && let Some(dir) = exe.parent()
     {
         out.push(dir.join("libmpv-2.dll"));
+        // Production installer bundles libmpv under `<install>/resources/`.
+        out.push(dir.join("resources").join("libmpv-2.dll"));
     }
     out.push(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -362,4 +364,18 @@ impl Drop for Player {
 
 fn path_to_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn library_candidates_include_install_resources_dir() {
+        // Production MSI installs libmpv-2.dll under `<install>/resources/`,
+        // NOT beside renderer.exe. `library_candidates` must search it.
+        let candidates = super::library_candidates();
+        let has_resources = candidates
+            .iter()
+            .any(|p| p.ends_with("resources/libmpv-2.dll") || p.ends_with("resources\\libmpv-2.dll"));
+        assert!(has_resources, "no resources/ candidate in {candidates:?}");
+    }
 }
