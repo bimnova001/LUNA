@@ -65,6 +65,11 @@ foreach ($tool in @("ffmpeg.exe", "ffprobe.exe")) {
     else { Write-Warning "$tool not found in $FfmpegDir; import-time thumbnails will fall back cleanly." }
 }
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $resDir "LICENSE-LUNA") -Force -ErrorAction SilentlyContinue
+# LGPL compliance: ship LGPLv2.1+ text + mpv NOTICE/source-offer (not legal verification)
+$licSrc = Join-Path $root "LICENSES"
+if (Test-Path (Join-Path $licSrc "LGPL-2.1.txt")) { Copy-Item (Join-Path $licSrc "LGPL-2.1.txt") (Join-Path $resDir "LGPL-2.1.txt") -Force }
+if (Test-Path (Join-Path $licSrc "NOTICE-MPV.md")) { Copy-Item (Join-Path $licSrc "NOTICE-MPV.md") (Join-Path $resDir "NOTICE-MPV.md") -Force }
+if (Test-Path (Join-Path $root "PRODUCTION.md")) { Copy-Item (Join-Path $root "PRODUCTION.md") (Join-Path $resDir "PRODUCTION.md") -Force }
 
 # 4. frontend + installer (production config: bundle sibling processes + mpv/ffmpeg)
 Set-Location $gui
@@ -78,6 +83,9 @@ if (Test-Path (Join-Path $resDir "libmpv-2.dll")) { $resources += "resources/lib
 if (Test-Path (Join-Path $resDir "ffmpeg.exe")) { $resources += "resources/ffmpeg.exe" }
 if (Test-Path (Join-Path $resDir "ffprobe.exe")) { $resources += "resources/ffprobe.exe" }
 if (Test-Path (Join-Path $resDir "LICENSE-LUNA")) { $resources += "resources/LICENSE-LUNA" }
+if (Test-Path (Join-Path $resDir "LGPL-2.1.txt")) { $resources += "resources/LGPL-2.1.txt" }
+if (Test-Path (Join-Path $resDir "NOTICE-MPV.md")) { $resources += "resources/NOTICE-MPV.md" }
+if (Test-Path (Join-Path $resDir "PRODUCTION.md")) { $resources += "resources/PRODUCTION.md" }
 $base.bundle | Add-Member -NotePropertyName resources -NotePropertyValue $resources -Force
 $base | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 (Join-Path $gui "tauri.production.json")
 
