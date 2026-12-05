@@ -47,5 +47,9 @@ Pester `tools/fetch-mpv.Tests.ps1`. smoke-agent / smoke-assign / renderer-restar
 - [ ] `apply()` not fully deterministic (`&mut` + `Instant::now` + `Uuid::new_v4`).
 - [ ] `needs_rescan` throttle; measured performance re-record.
 
+## Updatable MSI — one installer, update anything
+
+`gui` Tauri WiX emits stable `UpgradeCode`, fresh `ProductCode` (`Id="*"`), `MajorUpgrade` `Schedule="afterInstallInitialize"` `AllowDowngrades="yes"`, `RemoveShortcuts ... NOT UPGRADINGPRODUCTCODE`, previous-install-dir registry search. **Bump version each release** (`tauri.conf.json` `version`, or `build-installer.ps1 -Version 0.1.1`, or `npm`/`cargo` version sync); rebuild the **single** `LUNA_<ver>_x64_en-US.msi`; user just `msiexec /i LUNA_x64.msi` (or double-click) — it removes the old version and installs new (no need to uninstall first). Same-version rebuild also upgrades but version bump is recommended. **User data is NOT in the install dir:** config `%APPDATA%\BIMWallpaper`, logs `%LOCALAPPDATA%\BIMWallpaper\logs`, `HKCU Run BIMWallpaper`, `Local\...` runtime — preserved across upgrade; `start_with_windows`/`keep_agent_alive` persist. libmpv/ffmpeg/licenses re-bundled. **Not verified upgrade-from-prior on clean Windows.**
+
 See `docs/superpowers/plans/2026-12-05-phase3-production-next.md`, `docs/superpowers/specs/`,
 `.superpowers/sdd/`, `README.md`, `LICENSES/`.

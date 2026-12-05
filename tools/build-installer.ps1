@@ -2,6 +2,7 @@ param(
     [string]$Triple = "x86_64-pc-windows-msvc",
     [string]$MpvDir = "",      # directory containing libmpv-2.dll (LGPLv2.1+ release build; dev GPL only for local testing)
     [string]$FfmpegDir = "C:\ffmpeg\bin",
+    [string]$Version = "",     # semver; default tauri.conf `version`. Bump each release for MSI MajorUpgrade.
     [switch]$SkipMpv,          # build GUI-only shell without bundling libmpv (NOT production)
     [switch]$DevGpl            # allow shipping the sandbox GPL libmpv for LOCAL testing; NEVER publish
 )
@@ -77,6 +78,7 @@ npm run build
 
 # generate tauri.production.json = base + externalBin + resources
 $base = Get-Content (Join-Path $gui "tauri.conf.json") -Raw | ConvertFrom-Json
+if ($Version) { $base | Add-Member -NotePropertyName version -NotePropertyValue $Version -Force }
 $base.bundle | Add-Member -NotePropertyName externalBin -NotePropertyValue @("binaries/agent", "binaries/renderer", "binaries/keeper") -Force
 $resources = @()
 if (Test-Path (Join-Path $resDir "libmpv-2.dll")) { $resources += "resources/libmpv-2.dll" }
