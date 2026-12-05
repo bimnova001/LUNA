@@ -22,6 +22,10 @@ fn main() {
 }
 
 fn run(_log_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    // Production: `gui.exe` is launched standalone; make sure `agent.exe` is up
+    // before any IPC. No-op if an agent already owns the session (single_instance→0).
+    ensure_agent();
+
     tauri::Builder::default().plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // protocol-3 push on a dedicated subscription thread.
@@ -37,6 +41,43 @@ fn run(_log_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         .invoke_handler(tauri::generate_handler![agent_request, agent_state, agent_hello])
         .run(tauri::generate_context!())?;
     Ok(())
+}
+
+/// If no agent answers on the session pipe, spawn the sibling `agent.exe`
+/// (no window) and wait briefly for the pipe. Never panic, never dialog.
+/// A second agent would exit `0` anyway (`single_instance→0`).
+fn ensure_agent() {
+    let pid = std::process::id();
+    if agent::hello(pid).is_ok() {
+        return; // an agent already owns this session
+    }
+
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|dir| dir.join("agent.exe")))
+        .filter(|p| p.exists());
+
+    let Some(exe) = exe else {
+        // No bundled agent beside gui.exe; GUI stays up, IPC reports errors.
+        return;
+    };
+
+    let mut command = std::process::Command::new(&exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let _ = command.spawn();
+
+    // Wait (condition-based, not a fixed sleep) for the pipe, ~5s max.
+    for _ in 0..50 {
+        if agent::hello(pid).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 /// Send one IPC request to agent.exe; never panic, never dialog.
