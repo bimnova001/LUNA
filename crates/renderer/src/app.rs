@@ -268,7 +268,7 @@ fn system_snapshot(monitors: &[MonitorRect]) -> SystemSnapshot {
     // foreground (not shell/wallpaper/own-process), regardless of maximized.
     if notification_state != crate::policy::QUNS_RUNNING_D3D_FULL_SCREEN
         && notification_state != crate::policy::QUNS_PRESENTATION_MODE
-        && is_another_app_active()
+        && is_foreground_fullscreen()
     {
         notification_state = crate::policy::QUNS_RUNNING_D3D_FULL_SCREEN;
     }
@@ -290,34 +290,28 @@ fn display_off() -> bool {
 /// Set by `WM_POWERBROADCAST` on the wallpaper window.
 pub static DISPLAY_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// "Pause when another app is active": a visible, non-minimized foreground app
-/// that is NOT our wallpaper, our own process, or the shell.
-fn is_another_app_active() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    };
+/// "/// Pause-on-fullscreen (narrow): a visible, non-minimized foreground app
+/// that is NOT shell/wallpaper/own-process AND covers `rcWork` (maximized)
+/// or `rcMonitor` (true fullscreen). A small normal windowed app does NOT pause.
+fn is_foreground_fullscreen() -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
     let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.is_invalid() {
-        return false;
-    }
+    if hwnd.is_invalid() { return false; }
     let class = crate::desktop::class_name(hwnd);
-    if matches!(
-        class.as_str(),
-        "BimWallpaper" | "WorkerW" | "Progman" | "Shell_TrayWnd" | "Button" | "TextInputHost" | ""
-    ) {
-        return false;
-    }
+    if matches!(class.as_str(), "BimWallpaper" | "WorkerW" | "Progman" | "Shell_TrayWnd" | "Button" | "TextInputHost" | "") { return false; }
     let mut pid: u32 = 0;
-    // SAFETY: hwnd is a valid window; pid is valid out-param.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
-    if pid == std::process::id() {
-        return false;
-    }
-    // A minimized window can not be foreground; invisible windows do not count.
-    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
-        return false;
-    }
-    true
+    if pid == std::process::id() { return false; }
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() { return false; }
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() { return false; }
+    let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if !unsafe { GetMonitorInfoW(hmon, &mut info.monitorInfo) }.as_bool() { return false; }
+    rect_covers(rect, info.monitorInfo.rcWork) || rect_covers(rect, info.monitorInfo.rcMonitor)
 }
 
 /// Pause-on-minimize: scan top-level windows for any user app that `IsIconic`.
@@ -398,4 +392,9 @@ fn pump_messages() {
     while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
         unsafe { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
+}
+
+/// True if `outer` fully covers `inner`.
+pub fn rect_covers(outer: windows::Win32::Foundation::RECT, inner: windows::Win32::Foundation::RECT) -> bool {
+    outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom
 }
