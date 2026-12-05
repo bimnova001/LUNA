@@ -296,7 +296,7 @@ pub static DISPLAY_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 fn is_foreground_fullscreen() -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed};
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.is_invalid() { return false; }
     let class = crate::desktop::class_name(hwnd);
@@ -307,11 +307,18 @@ fn is_foreground_fullscreen() -> bool {
     if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() { return false; }
     let mut rect = RECT::default();
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() { return false; }
+    // Prefer the real frame bounds (excludes invisible resize borders; robust for maximized/DPI-unaware apps).
+    {
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+        let mut ext = RECT::default();
+        let r = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut ext as *mut RECT as *mut core::ffi::c_void, std::mem::size_of::<RECT>() as u32) };
+        if r.is_ok() { rect = ext; }
+    }
     let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
     if !unsafe { GetMonitorInfoW(hmon, &mut info.monitorInfo) }.as_bool() { return false; }
-    rect_covers(rect, info.monitorInfo.rcWork) || rect_covers(rect, info.monitorInfo.rcMonitor)
+    rect_covers(rect, info.monitorInfo.rcWork) || rect_covers(rect, info.monitorInfo.rcMonitor) || unsafe { IsZoomed(hwnd) }.as_bool()
 }
 
 /// Pause-on-minimize: scan top-level windows for any user app that `IsIconic`.
