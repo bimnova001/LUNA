@@ -135,12 +135,12 @@ prefixed JSON protocol (`PROTOCOL_VERSION = 3`) over a per-session named pipe.
 
 Source: [docs/architecture.html](docs/architecture.html) (also exported [docs/architecture.png](docs/architecture.png)).
 
-- **agent.exe** โ€” tray, config, library, monitor identity, pause, single instance, autostart, IPC.
-- **renderer.exe** โ€” attach under `SHELLDLL_DefView`, `wid` embed, `vo=gpu-next`, `gpu-api=d3d11`,
+- **agent.exe** ” tray, config, library, monitor identity, pause, single instance, autostart, IPC.
+- **renderer.exe** ” attach under `SHELLDLL_DefView`, `wid` embed, `vo=gpu-next`, `gpu-api=d3d11`,
   `hwdec=d3d11va`, `--loop-file=inf --mute=yes`, `swapchain-depth=1`, no cache, 2 decode threads;
   optional named **pause event**; emits `Metrics` + `Ready`.
-- **keeper.exe** โ€” one-shot watchdog (Phase 2) / looping supervisor; `CREATE_NO_WINDOW`.
-- **gui.exe** โ€” Tauri 2 client; holds no authoritative state (Phase 3).
+- **keeper.exe** ” one-shot watchdog (Phase 2) / looping supervisor; `CREATE_NO_WINDOW`.
+- **gui.exe** ” Tauri 2 client; holds no authoritative state (Phase 3).
 
 ## IPC (pipe `\\.\pipe\bim-wallpaper-<session>`, `PROTOCOL_VERSION = 3`)
 
