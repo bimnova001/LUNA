@@ -50,10 +50,73 @@ impl RestartBudget {
     }
 }
 
+/// Named single-flight event for `no-second-keeper-on-revival` (Task 5).
+/// Named object `Local\bim-keeper-armed-<session>`.
+pub fn armed_name(session: u32) -> String {
+    format!("Local\\bim-keeper-armed-{session}")
+}
+
+/// A held named mutex proving this process is the armed keeper for a session.
+/// Released (and re-acquirable) when dropped.
+pub struct Armed(HANDLE);
+
+impl Drop for Armed {
+    fn drop(&mut self) {
+        // SAFETY: handle owned, closed exactly once.
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+/// Try to become the single armed keeper for `name`. `None` if another
+/// process already holds it (`ERROR_ALREADY_EXISTS`) or creation fails.
+pub fn try_acquire_armed(name: &str) -> Option<Armed> {
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::core::PCWSTR;
+
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: name is a valid NUL-terminated UTF-16 buffer; no inherit.
+    let handle = unsafe { CreateMutexW(None, true, PCWSTR(wide.as_ptr())) }.ok()?;
+    // SAFETY: reading last-error immediately after the call.
+    let already = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    if already {
+        // SAFETY: we own this handle reference.
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(handle);
+        }
+        return None;
+    }
+    Some(Armed(handle))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MAX_RESTARTS, RestartBudget};
+    use super::{MAX_RESTARTS, RestartBudget, armed_name, try_acquire_armed};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn armed_name_is_local_bim_keeper_armed_session() {
+        assert_eq!(armed_name(3), "Local\\bim-keeper-armed-3");
+    }
+
+    #[test]
+    fn second_acquire_while_held_fails_and_reacquire_after_drop_succeeds() {
+        let name = armed_name(u32::MAX); // unique-ish; not used elsewhere
+        // Ensure clean slate from any prior run.
+        drop(try_acquire_armed(&name));
+
+        let first = try_acquire_armed(&name);
+        assert!(first.is_some(), "first keeper must arm");
+        let second = try_acquire_armed(&name);
+        assert!(second.is_none(), "a second keeper must NOT arm while one is held (single-flight)");
+        assert!(first.is_some(), "first stays armed");
+
+        drop(first);
+        let again = try_acquire_armed(&name);
+        assert!(again.is_some(), "after the first keeper exits, another may arm");
+    }
 
     #[test]
     fn budget_allows_five_restarts_then_gives_up() {

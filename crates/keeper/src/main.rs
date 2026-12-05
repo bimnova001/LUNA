@@ -6,14 +6,15 @@
 //! keeps watching. A clean exit (code 0, e.g. a user quitting) is not revived.
 //! Restarts are limited to 5 per 10 minutes.
 
-use bim_keeper::{RestartBudget, wait_for_exit};
+use bim_keeper::{RestartBudget, armed_name, try_acquire_armed, wait_for_exit};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Instant;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    GetCurrentProcessId, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, 
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -45,6 +46,18 @@ fn main() {
     let (Some(mut pid), Some(exe)) = (pid, exe) else {
         log_line("usage: keeper --pid <pid> --exe <exe> [--args \"...\"]");
         std::process::exit(2);
+    };
+
+    // no-second-keeper-on-revival: single-flight named `Local\bim-keeper-armed-<session>`.
+    let session = session_id();
+    let _armed = match try_acquire_armed(&armed_name(session)) {
+        Some(armed) => armed,
+        None => {
+            log_line(&format!(
+                "another keeper already armed for session {session}; exiting (no second keeper)"
+            ));
+            return;
+        }
     };
 
     log_line(&format!("watched pid={pid}"));
@@ -90,6 +103,15 @@ fn main() {
             }
         }
     }
+}
+
+fn session_id() -> u32 {
+    let mut id = 0u32;
+    // SAFETY: `id` is valid writable storage; failure yields session 0.
+    if unsafe { windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(GetCurrentProcessId(), &mut id) }.is_err() {
+        return 0;
+    }
+    id
 }
 
 fn open(pid: u32) -> Result<HANDLE, String> {
