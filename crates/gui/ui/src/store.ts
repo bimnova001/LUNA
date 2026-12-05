@@ -17,11 +17,17 @@ export type AgentState = {
 
 export const agentState = writable<AgentState | null>(null);
 export const connected = writable(false);
+export const lastError = writable<string | null>(null);
 
 export async function request(req: unknown): Promise<unknown> {
   try {
-    return await invoke("agent_request", { request: req });
+    const ev = await invoke("agent_request", { request: req });
+    // agent `Event::Error` is a typed reply, not a transport failure.
+    const err = (ev as Record<string, { detail?: string } | undefined>)?.Error;
+    if (err) lastError.set(err.detail ?? "errors.unknown");
+    return ev;
   } catch (e) {
+    lastError.set(String(e));
     return { Error: { detail: String(e) } };
   }
 }
@@ -50,8 +56,12 @@ export async function startPush(): Promise<void> {
     ]) {
       await listen(name, async () => { await refresh(); });
     }
-    await listen("agent://connected", () => { connected.set(true); refresh(); });
+    await listen("agent://connected", () => { connected.set(true); lastError.set(null); refresh(); });
     await listen("agent://disconnected", () => { connected.set(false); });
+    await listen("agent://error", (e) => {
+      const p = e.payload as { detail?: string } | null;
+      lastError.set(p?.detail ?? "errors.agent");
+    });
   } catch (e) {
     // push unavailable; manual refresh still works
     connected.set(false);

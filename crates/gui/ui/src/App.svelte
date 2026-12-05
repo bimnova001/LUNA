@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
   import logoUrl from "./logo.svg";
   import { t, type Lang } from "./i18n";
-  import { agentState, connected, startPush, request, refresh } from "./store";
+  import { agentState, connected, startPush, request, refresh, lastError } from "./store";
+  // @ts-expect-error Tauri provides convertFileSrc at runtime inside gui.exe
+  import { convertFileSrc } from "@tauri-apps/api/core";
 
   type Tab = "wallpapers" | "monitors" | "settings" | "status" | "logs";
   let tab = $state<Tab>("wallpapers");
@@ -41,13 +43,13 @@
       const picked = await open({
         multiple: true,
         title: t(lang, "wallpapers.import"),
-        filters: [{ name: "Video", extensions: ["mp4", "mkv", "webm", "mov", "m4v", "avi"] }],
+        filters: [{ name: t(lang, "wallpapers.video"), extensions: ["mp4", "mkv", "webm", "mov", "m4v", "avi"] }],
       });
       if (Array.isArray(picked)) paths = picked as string[];
       else if (typeof picked === "string") paths = [picked];
     } catch (e) {
       // fall back to headless path list if dialog unavailable
-      const raw = window.prompt(t(lang, "wallpapers.import") + " (paths, comma-separated)");
+      const raw = window.prompt(t(lang, "wallpapers.import") + " (" + t(lang, "wallpapers.pick_paths") + ")");
       paths = raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : [];
     }
     if (paths.length === 0) return;
@@ -72,6 +74,35 @@
     await refresh();
   }
   async function setLanguage(l: Lang) { await setSetting("language", l); }
+
+  // Reset: full `Settings::default()`; agent `SetSettings` merge applies every field.
+  const DEFAULT_SETTINGS = {
+    start_with_windows: false,
+    language: "th",
+    fps_cap: "Fps30",
+    pause_on_battery: true,
+    pause_on_fullscreen: true,
+    pause_on_lock: true,
+    keep_agent_alive: true,
+    spanning: false,
+    fit: "cover",
+  };
+  async function resetSettings() {
+    await request({ SetSettings: { settings: DEFAULT_SETTINGS } });
+    await refresh();
+  }
+
+  function fmtDuration(ms: unknown): string {
+    if (typeof ms !== "number" || !isFinite(ms)) return t(lang, "status.none");
+    const s = Math.round(ms / 1000);
+    const m = Math.floor(s / 60);
+    return `${m}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function thumbSrc(w: any): string {
+    const p = w?.thumb;
+    if (!p || typeof p !== "string") return "";
+    try { return convertFileSrc(p); } catch { return ""; }
+  }
   async function recoverWallpaperFor(monitorLabel: string) {
     // resolve which wallpaper that renderer is playing (incl. spanning)
     let id: string | null = null;
@@ -112,6 +143,9 @@
     {#if !$connected}<span class="badge warn">{t(lang, "status.disconnected")}</span>{/if}
     {#if paused}<span class="badge">{t(lang, "status.paused")}</span>{/if}
   </header>
+  {#if $lastError}
+    <p class="badge warn errors" role="alert">{t(lang, "errors.request")}: {t(lang, $lastError) === $lastError ? $lastError : t(lang, $lastError)}</p>
+  {/if}
 
   <nav>
     {#each [
@@ -139,10 +173,17 @@
       <ul class="grid">
         {#each library as w}
           <li>
+            {#if thumbSrc(w)}
+              <img class="thumb" src={thumbSrc(w)} alt={t(lang, "wallpapers.thumb")} width="64" height="36" />
+            {/if}
             <strong>{(w as any).title ?? "?"}</strong>
             {#if (w as any).blacklisted}<span class="badge warn">{t(lang, "wallpapers.blacklisted")}</span>{/if}
             {#if (w as any).missing}<span class="badge warn">{t(lang, "wallpapers.missing")}</span>{/if}
             <div class="small">{(w as any).path}</div>
+            <div class="small">
+              {t(lang, "wallpapers.duration")}: {fmtDuration((w as any).duration_ms)} ·
+              {t(lang, "wallpapers.crash_count")}: {(w as any).crash_count ?? 0}
+            </div>
             <div class="row">
               <button onclick={() => assign(monitors.find((m: any) => labelOf(m) === pickMonitor) ?? monitors[0], (w as any).id)}>
                 {t(lang, "wallpapers.assign")}
@@ -164,7 +205,7 @@
       {#if spanning}
         <label>{t(lang, "monitors.spanning_pick")}
           <select value={spanningWallpaper ?? ""} onchange={(e) => setSpanningPick((e.target as HTMLSelectElement).value || null)}>
-            <option value="">—</option>
+            <option value="">{t(lang, "monitors.none_pick")}</option>
             {#each library as w}<option value={(w as any).id}>{(w as any).title}</option>{/each}
           </select>
         </label>
@@ -172,10 +213,12 @@
       <ul>
         {#each monitors as m}
           <li>
-            <strong>{monName(m)}</strong> — {(m as any).w},{(m as any).h} @{(m as any).x},{(m as any).y} dpi={(m as any).dpi}
+            <strong>{monName(m)}</strong>
+            {t(lang, "monitors.geometry")}: {(m as any).w},{(m as any).h} @{(m as any).x},{(m as any).y} {t(lang, "monitors.dpi")}={(m as any).dpi}
+            {t(lang, "monitors.key")}: <span class="small">{JSON.stringify(monKey(m))}</span>
             {#if !spanning}
               <select value={assignedFor(m) ?? ""} onchange={(e) => assign(m, (e.target as HTMLSelectElement).value || null)}>
-                <option value="">—</option>
+                <option value="">{t(lang, "monitors.none_pick")}</option>
                 {#each library as w}<option value={(w as any).id}>{(w as any).title}</option>{/each}
               </select>
             {/if}
@@ -187,18 +230,18 @@
       <div class="form">
         <label>{t(lang, "settings.language")}
           <select value={lang} onchange={(e) => setLanguage((e.target as HTMLSelectElement).value as Lang)}>
-            <option value="th">ไทย</option><option value="en">English</option>
+            <option value="th">{t(lang, "settings.lang_th")}</option><option value="en">{t(lang, "settings.lang_en")}</option>
           </select>
         </label>
         <label>{t(lang, "settings.fps")}
           <select value={($agentState?.settings as any)?.fps_cap ?? "Fps30"} onchange={(e) => setSetting("fps_cap", (e.target as HTMLSelectElement).value)}>
-            <option value="Fps30">30</option><option value="Fps60">60</option><option value="Source">Source</option>
+            <option value="Fps30">{t(lang, "settings.fps30")}</option><option value="Fps60">{t(lang, "settings.fps60")}</option><option value="Source">{t(lang, "settings.fps_source")}</option>
           </select>
         </label>
         <label>{t(lang, "settings.fit")}
           <select value={($agentState?.settings as any)?.fit ?? "cover"} onchange={(e) => setSetting("fit", (e.target as HTMLSelectElement).value)}>
-            <option value="cover">cover</option><option value="contain">contain</option>
-            <option value="stretch">stretch</option><option value="original">original</option>
+            <option value="cover">{t(lang, "settings.fit_cover")}</option><option value="contain">{t(lang, "settings.fit_contain")}</option>
+            <option value="stretch">{t(lang, "settings.fit_stretch")}</option><option value="original">{t(lang, "settings.fit_original")}</option>
           </select>
         </label>
         {#each [
@@ -214,6 +257,7 @@
             {t(lang, label)}
           </label>
         {/each}
+        <button onclick={resetSettings}>{t(lang, "settings.reset")}</button>
       </div>
 
     {:else if tab === "status"}
@@ -222,14 +266,15 @@
         <button onclick={loadMetrics}>{t(lang, "logs.refresh")}</button>
       </div>
       {#if metrics.length}
-        <h3>{t(lang, "status.running")} / metrics</h3>
+        <h3>{t(lang, "status.running")} / {t(lang, "status.metrics")}</h3>
         <ul>
           {#each metrics as m}
             <li>
-              {(m as any).monitor} — fps={((m as any).snapshot?.fps ?? 0).toFixed(1)}
-              RSS={Math.round(((m as any).snapshot?.rss_bytes ?? 0) / 1048576)}MB
-              VRAM={Math.round(((m as any).snapshot?.vram_bytes ?? 0) / 1048576)}MB
-              t={((m as any).snapshot?.uptime_secs ?? 0)}s
+              {t(lang, "status.monitor")}={(m as any).monitor} —
+              {t(lang, "status.fps")}={((m as any).snapshot?.fps ?? 0).toFixed(1)}
+              {t(lang, "status.rss")}={Math.round(((m as any).snapshot?.rss_bytes ?? 0) / 1048576)}MB
+              {t(lang, "status.vram")}={Math.round(((m as any).snapshot?.vram_bytes ?? 0) / 1048576)}MB
+              {t(lang, "status.uptime")}={((m as any).snapshot?.uptime_secs ?? 0)}s
             </li>
           {/each}
         </ul>
@@ -237,8 +282,9 @@
       <ul>
         {#each renderers as r}
           <li>
-            {(r as any).monitor} — {(r as any).state} pid={(r as any).pid ?? "-"} attempt={(r as any).attempt}
-            {#if (r as any).blacklisted}<span class="badge warn">blacklisted</span>{/if}
+            {t(lang, "status.monitor")}={(r as any).monitor} — {t(lang, "status.state")}={(r as any).state}
+            {t(lang, "status.pid")}={(r as any).pid ?? t(lang, "status.none")} {t(lang, "status.attempt")}={(r as any).attempt}
+            {#if (r as any).blacklisted}<span class="badge warn">{t(lang, "status.blacklisted")}</span>{/if}
             {#if (r as any).state === "GaveUp" || (r as any).state === "Stopped" || (r as any).blacklisted}
               <button onclick={() => recoverWallpaperFor((r as any).monitor)}>{t(lang, "status.recover")}</button>
             {/if}
@@ -266,6 +312,8 @@
   .small { font-size: 11px; opacity: .6; word-break: break-all; }
   .badge { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #e5e0d2; }
   .badge.warn { background: #f3c9c4; }
+  .thumb { border-radius: 4px; object-fit: cover; margin-right: 6px; vertical-align: middle; }
+  .errors { display: block; margin: 6px 0; }
   .logo { border-radius: 6px; }
   .form { display: grid; gap: 8px; }
   .logs { white-space: pre-wrap; font-size: 11px; max-height: 50vh; overflow: auto; background: #fff; padding: 8px; border-radius: 8px; }
