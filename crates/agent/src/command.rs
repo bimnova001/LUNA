@@ -1,8 +1,11 @@
-//! The agent's single-threaded state machine: `Command` in, `Action` out.
+//! The agent's single-threaded state machine: `Command` in, `ApplyOut` out.
 //!
-//! `apply` never touches the disk, the registry or child processes. The main
-//! loop performs the I/O described by the returned actions and feeds results
-//! back as new commands.
+//! `apply` is pure: it never touches the disk, the registry, child processes,
+//! or any IPC channel. It returns `ApplyOut { actions, replies, needs_rescan }`;
+//! `send_reply` only records a `(Sender, Event)` pair. The main loop performs
+//! all I/O in `main_loop::execute` (including sending replies) and feeds
+//! results back as new commands. File-existence rescan of the library is
+//! performed by `main_loop`, which feeds `Command::LibraryRescanned`.
 
 use crate::backoff::{RestartPolicy, classify, next_delay};
 use crate::desired::{DesiredRenderer, Rect, plan};
@@ -53,6 +56,9 @@ pub enum Command {
     MissingFile {
         monitor: MonitorKey,
     },
+    /// Main loop re-scanned library file existence (no I/O inside `apply`).
+    /// Payload: `(wallpaper_id, file_exists)`.
+    LibraryRescanned(Vec<(Uuid, bool)>),
     MonitorsChanged(Vec<MonitorDto>),
     /// Result of the main loop's `Action::Import`.
     Imported {
@@ -79,7 +85,9 @@ pub enum Action {
     SetPaused(bool),
     Persist,
     Broadcast(Vec<Event>),
-    Reply(Event),
+    /// Reply to one requesting client. Not sent by `apply`;
+    /// `main_loop::execute` performs `channel.send(event)`.
+    Reply(Sender<Event>, Event),
     /// Import runs in the main loop; the result comes back as `Command::Imported`.
     Import {
         paths: Vec<PathBuf>,
@@ -97,7 +105,43 @@ pub fn crash_count(state: &AgentState) -> u32 {
     library::crash_count(&state.config.library)
 }
 
-pub fn apply(state: &mut AgentState, command: Command) -> Vec<Action> {
+/// Output of the pure `apply`.
+#[derive(Debug, Default)]
+pub struct ApplyOut {
+    /// I/O actions for `main_loop::execute`.
+    pub actions: Vec<Action>,
+    /// Events recorded as replies to requesting clients (sent by `execute`).
+    pub replies: Vec<Event>,
+    /// `main_loop` should re-scan library file existence and feed
+    /// `Command::LibraryRescanned`.
+    pub needs_rescan: bool,
+}
+
+impl std::ops::Deref for ApplyOut {
+    type Target = Vec<Action>;
+    fn deref(&self) -> &Vec<Action> {
+        &self.actions
+    }
+}
+
+pub fn apply(state: &mut AgentState, command: Command) -> ApplyOut {
+    let is_rescan = matches!(&command, Command::LibraryRescanned(_));
+    let actions = apply_inner(state, command);
+    let replies = actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Reply(_, event) => Some(event.clone()),
+            _ => None,
+        })
+        .collect();
+    ApplyOut {
+        actions,
+        replies,
+        needs_rescan: !is_rescan,
+    }
+}
+
+fn apply_inner(state: &mut AgentState, command: Command) -> Vec<Action> {
     match command {
         Command::FromPipe { request, reply } => handle_request(state, request, reply),
         Command::Tick { now } => tick(state, now),
@@ -136,6 +180,7 @@ pub fn apply(state: &mut AgentState, command: Command) -> Vec<Action> {
         Command::TrayPause => set_paused(state, true),
         Command::TrayResume => set_paused(state, false),
         Command::TrayQuit => vec![Action::Exit],
+        Command::LibraryRescanned(entries) => library_rescanned(state, entries),
     }
 }
 
@@ -234,16 +279,12 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
 /// `Request::Recover`: clear blacklist/missing/`GaveUp` for `id`, reset crash
 /// count, rescan, re-plan, persist, answer + broadcast.
 fn recover(state: &mut AgentState, id: Uuid, reply: Sender<Event>) -> Vec<Action> {
-    let missing = match state.config.library.iter_mut().find(|w| w.id == id) {
-        Some(wallpaper) => {
-            library::reset_crash(std::slice::from_mut(wallpaper), id);
-            wallpaper.missing = !wallpaper.path.exists();
-            wallpaper.missing
-        }
-        None => false,
-    };
+    if let Some(wallpaper) = state.config.library.iter_mut().find(|w| w.id == id) {
+        library::reset_crash(std::slice::from_mut(wallpaper), id);
+        // Clear `missing`; `main_loop` re-scans disk and feeds `LibraryRescanned`.
+        wallpaper.missing = false;
+    }
 
-    let _ = missing;
     // Which monitor labels can show this wallpaper.
     let mut labels = Vec::new();
     if state.config.settings.spanning && state.config.spanning.wallpaper == Some(id) {
@@ -281,10 +322,9 @@ fn ready_event() -> Event {
     }
 }
 
-/// Answer the requesting client now; the returned action records what was sent.
+/// Record a reply; `apply` stays pure, `main_loop::execute` performs the send.
 fn send_reply(channel: Sender<Event>, event: Event) -> Action {
-    let _ = channel.send(event.clone());
-    Action::Reply(event)
+    Action::Reply(channel, event)
 }
 
 /// Persist, re-plan, and answer the requester with the new state.
@@ -470,14 +510,8 @@ fn tick(state: &mut AgentState, now: Instant) -> Vec<Action> {
 /// Diff the planned renderer set against the live one.
 fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Action> {
     let mut actions = Vec::new();
-    // A wallpaper that came back is playable again; never un-set `missing`
-    // for files that are still gone, so unit tests can use fake paths.
-    for wallpaper in &mut state.config.library {
-        if wallpaper.missing && wallpaper.path.exists() {
-            wallpaper.missing = false;
-            actions.push(Action::Persist);
-        }
-    }
+    // `missing` is updated only by `Command::LibraryRescanned` (main loop does
+    // the `path.exists()` I/O); `apply` never touches the filesystem.
 
     let planned: Vec<DesiredRenderer> = plan(
         &state.config.settings,
@@ -593,6 +627,30 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
     }
     if !specs.is_empty() {
         actions.push(Action::StartRenderers(specs));
+    }
+    actions
+}
+
+/// `Command::LibraryRescanned`: apply on-disk existence results (fed by
+/// `main_loop`; `apply` itself performs no filesystem I/O), then re-plan.
+fn library_rescanned(state: &mut AgentState, entries: Vec<(Uuid, bool)>) -> Vec<Action> {
+    let mut actions = Vec::new();
+    let mut changed = false;
+    for (id, exists) in entries {
+        if let Some(wallpaper) = state.config.library.iter_mut().find(|w| w.id == id) {
+            let missing = !exists;
+            if wallpaper.missing != missing {
+                wallpaper.missing = missing;
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        actions.push(Action::Persist);
+    }
+    actions.extend(reconcile(state, None, Instant::now()));
+    if changed {
+        actions.push(Action::Broadcast(vec![Event::StateChanged(state.to_dto())]));
     }
     actions
 }
@@ -858,7 +916,7 @@ mod tests {
     #[test]
     fn wrong_protocol_version_gets_an_error_and_keeps_running() {
         let mut state = AgentState::default();
-        let (tx, rx) = reply_pair();
+        let (tx, _rx) = reply_pair();
 
         let actions = apply(
             &mut state,
@@ -873,17 +931,18 @@ mod tests {
         );
 
         assert!(
-            matches!(actions.first(), Some(Action::Reply(Event::Error { .. }))),
+            matches!(actions.first(), Some(Action::Reply(_, Event::Error { .. }))),
             "got {actions:?}"
         );
-        assert!(matches!(rx.try_recv(), Ok(Event::Error { .. })));
+        // `apply` is pure: it records the reply, it does not send it.
+        assert!(actions.iter().all(|a| matches!(a, Action::Reply(_, _))));
         assert!(!state.paused, "a bad client must not stop the agent");
     }
 
     #[test]
     fn matching_protocol_version_gets_ready() {
         let mut state = AgentState::default();
-        let (tx, rx) = reply_pair();
+        let (tx, _rx) = reply_pair();
 
         let actions = apply(
             &mut state,
@@ -897,8 +956,7 @@ mod tests {
             },
         );
 
-        assert!(matches!(actions.first(), Some(Action::Reply(Event::Ready { .. }))));
-        assert!(matches!(rx.try_recv(), Ok(Event::Ready { .. })));
+        assert!(matches!(actions.first(), Some(Action::Reply(_, Event::Ready { .. }))));
     }
 
     #[test]
@@ -1115,7 +1173,7 @@ mod tests {
 
     fn pipe(request: Request, state: &mut AgentState) -> Vec<Action> {
         let (tx, _rx) = reply_pair();
-        apply(state, Command::FromPipe { request, reply: tx })
+        apply(state, Command::FromPipe { request, reply: tx }).actions
     }
 
     #[test]
@@ -1402,6 +1460,49 @@ mod tests {
         assert!(actions.iter().any(|a| matches!(a, Action::Persist)));
         assert!(actions.iter().any(|a| matches!(a, Action::Broadcast(_))));
         assert!(!state.renderers.iter().any(|r| r.state == RendererStateDto::GaveUp));
+    }
+
+    #[test]
+    fn apply_is_pure_records_reply_without_sending_on_channel() {
+        let mut state = AgentState::default();
+        let (tx, rx) = reply_pair();
+
+        let out = apply(
+            &mut state,
+            Command::FromPipe {
+                request: Request::Hello {
+                    pid: 1,
+                    kind: ClientKind::Gui,
+                    protocol: PROTOCOL_VERSION,
+                },
+                reply: tx,
+            },
+        );
+
+        // Nothing was sent: `apply` has no side effects on the channel.
+        assert!(rx.try_recv().is_err(), "apply must not send; execute sends");
+        // Reply is recorded as an action AND in `ApplyOut.replies`.
+        assert!(matches!(out.actions.first(), Some(Action::Reply(_, Event::Ready { .. }))));
+        assert!(matches!(out.replies.first(), Some(Event::Ready { .. })));
+        assert_eq!(out.replies.len(), 1);
+    }
+
+    #[test]
+    fn library_rescanned_updates_missing_without_touching_disk() {
+        let mut state = state_two_monitors();
+        let id = state.config.library[0].id;
+        state.config.library[0].missing = true;
+        state.renderers = vec![status("D1")];
+
+        // Fake path; `apply` must not check the filesystem, only the payload.
+        let out = apply(
+            &mut state,
+            Command::LibraryRescanned(vec![(id, true)]),
+        );
+
+        assert!(!state.config.library[0].missing, "exists=true clears missing");
+        assert!(out.iter().any(|a| matches!(a, Action::Persist)));
+        assert!(!out.needs_rescan, "a rescan result must not request another rescan");
     }
 
     #[test]

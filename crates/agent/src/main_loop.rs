@@ -105,11 +105,15 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
                 let _ = sink.send(bim_ipc::Event::StateChanged(runtime.state.to_dto()));
                 continue;
             }
-            let actions = apply(&mut runtime.state, command);
-            if runtime.execute(actions).is_some() {
+            let out = apply(&mut runtime.state, command);
+            let needs_rescan = out.needs_rescan;
+            if runtime.execute(out.actions).is_some() {
                 runtime.shutdown();
                 drop(server);
                 return 0;
+            }
+            if needs_rescan {
+                rescan_library(&runtime.state, &tx);
             }
         }
 
@@ -129,16 +133,20 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
 
         if last_tick.elapsed() >= TICK {
             last_tick = Instant::now();
-            let actions = apply(
+            let out = apply(
                 &mut runtime.state,
                 Command::Tick {
                     now: Instant::now(),
                 },
             );
-            if runtime.execute(actions).is_some() {
+            let needs_rescan = out.needs_rescan;
+            if runtime.execute(out.actions).is_some() {
                 runtime.shutdown();
                 drop(server);
                 return 0;
+            }
+            if needs_rescan {
+                rescan_library(&runtime.state, &tx);
             }
         }
 
@@ -214,7 +222,10 @@ impl Runtime {
                     }
                     self.registry.broadcast(&events);
                 }
-                Action::Reply(_) => {}
+                Action::Reply(channel, event) => {
+                    // `apply` records; the main loop performs the send.
+                    let _ = channel.send(event);
+                }
                 Action::Import { paths, reply } => self.import(paths, reply),
                 Action::ReadLogs { tail_lines, reply } => self.read_logs(tail_lines, reply),
                 Action::Log(message) => log(&self.log_path, &message),
@@ -425,6 +436,18 @@ impl Runtime {
             log(&self.log_path, "keeper stopped");
         }
     }
+}
+
+/// Re-scan library file existence (I/O belongs here, not in `apply`) and feed
+/// `Command::LibraryRescanned`. `apply` returns `needs_rescan`.
+fn rescan_library(state: &crate::state::AgentState, tx: &Sender<Command>) {
+    let entries = state
+        .config
+        .library
+        .iter()
+        .map(|wallpaper| (wallpaper.id, wallpaper.path.exists()))
+        .collect();
+    let _ = tx.send(Command::LibraryRescanned(entries));
 }
 
 fn snapshot_monitors() -> Vec<MonitorDto> {
