@@ -55,13 +55,17 @@ gui.exe LUNA (Tauri 2) ships in Phase 3.
 
 ## Download & install
 
-There is no installer yet. Build from source (below) and run `agent.exe`; the tray icon appears.
-Wallpapers are managed over IPC (Phase 3 ships a `gui.exe`).
+Build from source (below) and run `agent.exe`; the tray icon appears. A production installer
+(MSI + NSIS) bundling agent + renderer + keeper + `gui.exe` + LGPLv2.1+ `libmpv-2.dll` + ffmpeg +
+licenses can be built with `pwsh tools/build-installer.ps1 -MpvDir <LGPL-mpv-dir>`; **verify it by
+installing and launching on a clean Windows machine before publishing.**
+Wallpapers are managed over IPC; `gui.exe` (LUNA, Tauri 2) ships in Phase 3.
 
 Requirements: **Windows 10 1903+ / Windows 11 (x86_64)**, `libmpv-2.dll` beside the executables
-(shipped build will vendor an **LGPLv2.1+** build; the current dev fetch script grabs a GPL build —
-do **not** publish binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional;
-falls back cleanly), WebView2 (Evergreen) for the GUI.
+(shipped build **must** vendor an **LGPLv2.1+** build; `pwsh tools/fetch-mpv.ps1 -Lgpl` fetches
+and best-effort verifies one; the default dev fetch grabs a GPL build — **do not** publish
+binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
+WebView2 (Evergreen) for the GUI.
 
 ## Build
 
@@ -170,7 +174,8 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 ## License
 
 [MIT](LICENSE) © 2026 BIM Nova. libmpv is a separate library under its own license — release
-builds **must** use an LGPLv2.1+ libmpv build; the `fetch-mpv.ps1` dev script currently pulls a
-GPL build for local testing only.
+builds **must** use an LGPLv2.1+ libmpv build; `pwsh tools/fetch-mpv.ps1 -Lgpl` fetches and
+best-effort verifies an LGPLv2.1+ `libmpv-2.dll`, while the default `fetch-mpv.ps1` dev fetch pulls
+a GPL build for local testing only.
 
 

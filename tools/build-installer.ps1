@@ -14,7 +14,7 @@ param(
 #   - libmpv-2.dll must be an LGPLv2.1+ build to publish. Sandbox has GPL shinchiro;
 #     pass -MpvDir to an LGPL build, or -SkipMpv/-DevGpl for local testing only.
 #   - `cargo tauri build` + installing/running the produced MSI/NSIS is NOT verified here.
-#   - `apply()` purity / no-second-keeper are out of scope.
+#   - `apply()` has no disk/IPC/child side effects (ApplyOut); `Instant::now`/`Uuid::new_v4` still called inside.`n#   - no-second-keeper-on-revival is implemented (named Local\bim-keeper-armed-<session>).
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -85,4 +85,4 @@ Get-ChildItem (Join-Path $root "target\release\bundle") -Recurse -ErrorAction Si
     Select-Object -First 8 -ExpandProperty FullName
 
 Write-Host ""
-Write-Host "NOTE: verify by installing and launching on a clean machine; LGPLv2.1+ libmpv is required to publish; 'apply()' purity/no-second-keeper not part of this build."
+Write-Host "NOTE: verify by installing and launching on a clean machine; LGPLv2.1+ libmpv is required to publish; pply() has no I/O side effects (not 100% deterministic: Instant::now/Uuid::new_v4); no-second-keeper-on-revival implemented."
