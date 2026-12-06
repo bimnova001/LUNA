@@ -27,11 +27,7 @@ to crash, leak memory, or pop up a dialog.**
 > `bim_*`; the product and repository are named **LUNA**.
 
 <!-- video preview -->
-<p align="center">
-  <video src="assets/preview_video.mp4" controls autoplay muted loop playsinline width="820">
-    Your browser doesn't support embedded video. <a href="assets/preview_video.mp4">Watch the preview</a>.
-  </video>
-</p>
+https://github.com/user-attachments/assets/be6c43bd-279e-4028-910e-718d10ba5a5f
 
 ## Why LUNA
 
