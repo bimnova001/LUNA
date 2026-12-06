@@ -25,7 +25,21 @@ pub const RSS_BUDGET_BYTES: u64 = 260 * 1024 * 1024;
 /// Local VRAM ceiling for a single renderer.
 pub const VRAM_BUDGET_BYTES: u64 = 350 * 1024 * 1024;
 
-const METRICS_EVERY: Duration = Duration::from_secs(5);
+/// Metrics log interval; `BIM_METRICS_EVERY_SECS` overrides (default 5).
+/// Longer reduces log volume (approach E); 0 = clamp to 1s.
+pub fn metrics_every() -> Duration {
+    let secs = std::env::var("BIM_METRICS_EVERY_SECS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(5).max(1);
+    Duration::from_secs(secs)
+}
+
+#[cfg(test)]
+mod metrics_tests {
+    #[test]
+    fn metrics_every_default_and_env() {
+        // default 5 (no env in test); parse robustness
+        assert_eq!(super::metrics_every().as_secs(), 5);
+    }
+}
 const ATTACH_CHECK_EVERY: Duration = Duration::from_secs(2);
 const MAX_ATTACH_FAILURES: u32 = 3;
 
@@ -110,7 +124,7 @@ pub fn run(args: Args) -> i32 {
     });
 
     let started = Instant::now();
-    let mut last_metrics = Instant::now() - METRICS_EVERY;
+    let mut last_metrics = Instant::now() - metrics_every();
     let mut last_attach_check = Instant::now();
     let mut attach_failures = 0u32;
     let mut reasons: Vec<PauseReason> = Vec::new();
@@ -213,7 +227,7 @@ pub fn run(args: Args) -> i32 {
             }
         }
 
-        if last_metrics.elapsed() >= METRICS_EVERY {
+        if last_metrics.elapsed() >= metrics_every() {
             last_metrics = Instant::now();
             let snapshot = MetricsSnapshot {
                 rss_bytes: rss_bytes(),

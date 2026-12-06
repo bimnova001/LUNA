@@ -108,7 +108,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bim_agent"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "bim_core",
  "bim_ipc",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "bim_core"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "serde",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "bim_gui"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "bim_core",
  "bim_ipc",
@@ -152,7 +152,7 @@ dependencies = [
 
 [[package]]
 name = "bim_ipc"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "bim_core",
  "serde",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "bim_keeper"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "bim_core",
  "bim_win",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "bim_renderer"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "bim_core",
@@ -190,11 +190,11 @@ dependencies = [
 
 [[package]]
 name = "bim_testkit"
-version = "0.1.0"
+version = "0.1.2"
 
 [[package]]
 name = "bim_win"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "bim_core",
  "serde",
@@ -1372,6 +1372,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-range"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2149c4b4b83390c71fab669730347d578ec6bdf759f2160c581ad8b8819733b4"
 
 [[package]]
 name = "httparse"
@@ -3185,6 +3191,7 @@ dependencies = [
  "gtk",
  "heck 0.5.0",
  "http",
+ "http-range",
  "jni",
  "libc",
  "log",

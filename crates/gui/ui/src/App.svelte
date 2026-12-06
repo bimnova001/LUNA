@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import logoUrl from "./logo.svg";
   import { t, type Lang } from "./i18n";
+  import { applyTheme, loadTheme, saveTheme, type ThemeState, type ThemeName, type CustomTheme } from "./theme";
   import { agentState, connected, startPush, request, refresh, lastError } from "./store";
   // @ts-expect-error Tauri provides convertFileSrc at runtime inside gui.exe
   import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -92,6 +93,14 @@
   }
   async function setLanguage(l: Lang) { await setSetting("language", l); }
 
+  // ---- GUI theme (approach A): CSS-var + data-theme + custom + transparent ----
+  let theme = $state<ThemeState>(loadTheme());
+  function applyAndSaveTheme() { applyTheme(theme); saveTheme(theme); }
+  function setThemeName(n: ThemeName) { theme = { ...theme, name: n }; applyAndSaveTheme(); }
+  function setTransparent(v: boolean) { theme = { ...theme, transparent: v }; applyAndSaveTheme(); }
+  function setCustomToken(k: keyof CustomTheme, v: string) { theme = { ...theme, name: "custom", custom: { ...theme.custom, [k]: v } }; applyAndSaveTheme(); }
+  function resetTheme() { theme = { name: "luna", custom: {}, transparent: false }; applyAndSaveTheme(); }
+
   // Reset: full `Settings::default()`; agent `SetSettings` merge applies every field.
   const DEFAULT_SETTINGS = {
     start_with_windows: false,
@@ -157,7 +166,7 @@
     logs = logsEv?.lines ?? [];
   }
 
-  onMount(() => { startPush(); });
+  onMount(() => { startPush(); applyTheme(theme); });
 </script>
 
 <main class="app">
@@ -304,6 +313,24 @@
           </select>
         </label>
 
+        <fieldset class="checks theme">
+          <legend>{t(lang, "settings.theme")}</legend>
+          <label class="field">{t(lang, "settings.theme")}
+            <select value={theme.name} onchange={(e) => setThemeName((e.target as HTMLSelectElement).value as ThemeName)}>
+              <option value="luna">{t(lang, "settings.theme_luna")}</option>
+              <option value="dark">{t(lang, "settings.theme_dark")}</option>
+              <option value="custom">{t(lang, "settings.theme_custom")}</option>
+            </select>
+          </label>
+          <label class="row check"><input type="checkbox" checked={theme.transparent} onchange={(e) => setTransparent((e.target as HTMLInputElement).checked)} />{t(lang, "settings.theme_transparent")}</label>
+          {#if theme.name === "custom"}
+            <label class="field">{t(lang, "settings.theme_accent")}<input type="color" value={theme.custom.accent ?? "#1a2247"} onchange={(e) => setCustomToken("accent", (e.target as HTMLInputElement).value)} /></label>
+            <label class="field">{t(lang, "settings.theme_bg")}<input type="color" value={theme.custom.bg ?? "#f4f3ef"} onchange={(e) => setCustomToken("bg", (e.target as HTMLInputElement).value)} /></label>
+            <label class="field">{t(lang, "settings.theme_ink")}<input type="color" value={theme.custom.ink ?? "#0c0f1a"} onchange={(e) => setCustomToken("ink", (e.target as HTMLInputElement).value)} /></label>
+          {/if}
+          <button type="button" onclick={resetTheme}>{t(lang, "settings.theme_reset")}</button>
+        </fieldset>
+
         <fieldset class="checks">
           {#each [
             ["pause_on_battery", "settings.pause_battery"],
@@ -385,6 +412,10 @@
   }
   :global(html, body) { height: 100%; }
   :global(body) { margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg); font-size: 14px; line-height: 1.5; }
+  /* transparent theme (with Tauri window transparent): app + body see-through */
+  :global(:root.transparent) { background: transparent; }
+  :global(:root.transparent body) { background: transparent; }
+  :global(:root.transparent .app) { background: transparent; }
   :global(*) { box-sizing: border-box; }
   :global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
