@@ -332,6 +332,7 @@
           {#if theme.name === "custom"}
             <label class="field">{t(lang, "settings.theme_accent")}<input type="color" value={theme.custom.accent ?? "#1a2247"} onchange={(e) => setCustomToken("accent", (e.target as HTMLInputElement).value)} /></label>
             <label class="field">{t(lang, "settings.theme_bg")}<input type="color" value={theme.custom.bg ?? "#f4f3ef"} onchange={(e) => setCustomToken("bg", (e.target as HTMLInputElement).value)} /></label>
+            <label class="field">{t(lang, "settings.theme_surface")}<input type="color" value={theme.custom.surface ?? "#ffffff"} onchange={(e) => setCustomToken("surface", (e.target as HTMLInputElement).value)} /></label>
             <label class="field">{t(lang, "settings.theme_ink")}<input type="color" value={theme.custom.ink ?? "#0c0f1a"} onchange={(e) => setCustomToken("ink", (e.target as HTMLInputElement).value)} /></label>
           {/if}
           <button type="button" onclick={resetTheme}>{t(lang, "settings.theme_reset")}</button>
@@ -418,21 +419,22 @@
   }
   :global(html, body) { height: 100%; }
   :global(body) { margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg); font-size: 14px; line-height: 1.5; }
-  /* transparency % + blur %: app + body background alpha + backdrop blur (Tauri window transparent) */
-  :global(:root.transparent) { background: transparent; }
-  :global(:root.transparent body) { background: transparent; }
-  :global(:root.transparent .app) { background: transparent; }
-  :global(:root.transparent body) {
+  /* transparency % + blur %: app + menu + body background alpha + backdrop blur (Tauri window transparent) */
+  :global(:root.transparent), :global(:root.transparent body) { background: transparent; }
+  :global(:root.transparent .app) {
     background: color-mix(in srgb, var(--bg), transparent var(--app-transparency, 0%));
-    backdrop-filter: blur(var(--app-blur, 0px));
-    -webkit-backdrop-filter: blur(var(--app-blur, 0px));
+    backdrop-filter: blur(var(--app-blur, 0px)); -webkit-backdrop-filter: blur(var(--app-blur, 0px));
   }
-  :global(:root.transparent .app) { backdrop-filter: blur(var(--app-blur, 0px)); -webkit-backdrop-filter: blur(var(--app-blur, 0px)); }
+  /* menu/sidebar follows the SAME transparency + blur as main */
+  :global(:root.transparent .app .sidebar) {
+    background: color-mix(in srgb, var(--surface), transparent var(--app-transparency, 0%));
+    backdrop-filter: blur(var(--app-blur, 0px)); -webkit-backdrop-filter: blur(var(--app-blur, 0px));
+  }
   :global(*) { box-sizing: border-box; }
   :global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-  .app { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+  .app { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; background: var(--bg); }
 
   .sidebar {
     background: var(--surface); border-right: 1px solid var(--line);
