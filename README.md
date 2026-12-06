@@ -26,6 +26,13 @@ to crash, leak memory, or pop up a dialog.**
 > Formerly *BIM Wallpaper*. Internal crate names, pipe names and environment variables are still
 > `bim_*`; the product and repository are named **LUNA**.
 
+<!-- video preview -->
+<p align="center">
+  <video src="assets/preview_video.mp4" controls autoplay muted loop playsinline width="820">
+    Your browser doesn't support embedded video. <a href="assets/preview_video.mp4">Watch the preview</a>.
+  </video>
+</p>
+
 ## Why LUNA
 
 - **Video first.** Any `.mp4`/`.mkv`/`.webm`/`.mov` you already have. Hardware decoding (D3D11VA),
