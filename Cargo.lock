@@ -113,6 +113,7 @@ dependencies = [
  "bim_core",
  "bim_ipc",
  "bim_win",
+ "embed-resource",
  "serde",
  "serde_json",
  "tempfile",
@@ -168,6 +169,7 @@ version = "0.1.2"
 dependencies = [
  "bim_core",
  "bim_win",
+ "embed-resource",
  "tempfile",
  "windows",
 ]
@@ -180,6 +182,7 @@ dependencies = [
  "bim_core",
  "bim_ipc",
  "bim_win",
+ "embed-resource",
  "libloading 0.8.9",
  "serde",
  "tracing",

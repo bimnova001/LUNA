@@ -37,7 +37,7 @@
         <!-- Property to forward cli args to the launched app to not lose those of the pre-update instance -->
         <Property Id="LAUNCHAPPARGS" Secure="yes" />
 
-            <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" AllowDowngrades="yes" DowngradeErrorMessage="A newer version of LUNA is already installed." />
+            <MajorUpgrade Schedule="afterInstallInitialize" AllowDowngrades="yes" />
 
         <InstallExecuteSequence>
             <RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>
