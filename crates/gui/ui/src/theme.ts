@@ -29,7 +29,10 @@ export interface CustomTheme {
 export interface ThemeState {
   name: ThemeName;
   custom: CustomTheme;
-  transparent: boolean;
+  /** Background transparency 0-100 (%). 0 = opaque, 100 = fully transparent. */
+  transparencyPct: number;
+  /** Background blur 0-100 (%). 0 = no blur, 100 = max blur (MAX_BLUR_PX). */
+  blurPct: number;
 }
 
 export const LUNA_LIGHT: CustomTheme = {
@@ -48,7 +51,27 @@ export const LUNA_DARK: CustomTheme = {
   radius: "10px", radiusSm: "7px", font: 'system-ui, "Segoe UI", sans-serif',
 };
 
-export const DEFAULT_THEME: ThemeState = { name: "luna", custom: {}, transparent: false };
+export const DEFAULT_THEME: ThemeState = { name: "luna", custom: {}, transparencyPct: 0, blurPct: 0 };
+
+/** Max `backdrop-filter: blur()` length at 100% blur. */
+export const MAX_BLUR_PX = 24;
+
+// clamp a percentage 0..100; invalid -> 0.
+export function clampPct(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, n));
+}
+
+// blur % (0..100) -> CSS length px (0..MAX_BLUR_PX).
+export function blurPx(blurPct: number): number {
+  return Math.round((clampPct(blurPct) / 100) * MAX_BLUR_PX);
+}
+
+// app background alpha (1 = opaque, 0 = transparent) from transparency %.
+export function appAlpha(transparencyPct: number): number {
+  return 1 - clampPct(transparencyPct) / 100;
+}
 
 // CSS custom property name per token.
 const TOKEN_VAR: Record<keyof CustomTheme, string> = {
@@ -80,10 +103,14 @@ export function validateCustom(v: unknown): CustomTheme {
 export function validateTheme(v: unknown): ThemeState {
   if (!v || typeof v !== "object") return { ...DEFAULT_THEME };
   const src = v as Record<string, unknown>;
+  // backward-compatible: old `transparent:true` -> transparencyPct=100
+  const legacyTransparent = src.transparent === true ? 100 : 0;
+  const transparencyPct = src.transparencyPct !== undefined ? clampPct(src.transparencyPct) : legacyTransparent;
   return {
     name: isThemeName(src.name) ? src.name : "luna",
     custom: validateCustom(src.custom),
-    transparent: src.transparent === true,
+    transparencyPct,
+    blurPct: clampPct(src.blurPct),
   };
 }
 
@@ -97,11 +124,11 @@ export function customProperties(state: ThemeState): Record<string, string> {
     const val = merged[k];
     if (typeof val === "string") props[TOKEN_VAR[k]] = val;
   }
-  if (state.transparent) {
-    props["--bg"] = "transparent";
-    props["--surface"] = "transparent";
-    props["--raised"] = "transparent";
-  }
+  // transparency % + blur %: applied as CSS custom props; keep `--bg` etc intact.
+  props["--app-transparency"] = `${clampPct(state.transparencyPct)}%`;
+  props["--app-alpha"] = `${appAlpha(state.transparencyPct)}`;
+  props["--app-blur"] = `${blurPx(state.blurPct)}px`;
+  props["--app-blur-pct"] = `${clampPct(state.blurPct)}%`;
   return props;
 }
 
@@ -115,10 +142,11 @@ export function applyTheme(state: ThemeState, root?: HTMLElement): void {
   const el = root ?? (typeof document !== "undefined" ? document.documentElement : undefined);
   if (!el) return;
   el.setAttribute("data-theme", dataTheme(state));
-  el.classList.toggle("transparent", state.transparent);
+  el.classList.toggle("transparent", state.transparencyPct > 0);
   const props = customProperties(state);
   // clear previously set tokens first
   for (const v of Object.values(TOKEN_VAR)) el.style.removeProperty(v);
+  for (const v of ["--app-transparency", "--app-alpha", "--app-blur", "--app-blur-pct"]) el.style.removeProperty(v);
   for (const [k, v] of Object.entries(props)) el.style.setProperty(k, v);
 }
 
