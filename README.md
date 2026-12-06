@@ -27,6 +27,14 @@ to crash, leak memory, or pop up a dialog.**
 > `bim_*`; the product and repository are named **LUNA**.
 
 <!-- video preview -->
+<div align="center">
+  <video controls muted playsinline width="820" preload="metadata">
+    <source src="assets/preview_video.mp4" type="video/mp4">
+    <a href="assets/preview_video.mp4">Download preview_video.mp4</a>
+  </video>
+</div>
+
+<!-- GitHub.com renders an uploaded video attachment as an inline player when its URL is on its own line. -->
 https://github.com/user-attachments/assets/be6c43bd-279e-4028-910e-718d10ba5a5f
 
 ## Why LUNA
