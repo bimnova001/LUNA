@@ -35,7 +35,7 @@ to crash, leak memory, or pop up a dialog.**
 </div>
 
 <!-- GitHub.com renders an uploaded video attachment as an inline player when its URL is on its own line. -->
-https://github.com/user-attachments/assets/be6c43bd-279e-4028-910e-718d10ba5a5f
+https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
 
 ## Why LUNA
 
