@@ -182,6 +182,14 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 | 2 | `agent.exe` + tray + `keeper.exe` + IPC v3 + library + spanning; reviews; smoke; RSS budgets | done |
 | 3 | `gui.exe` LUNA (Tauri 2): library UI, per-monitor assign, spanning, settings, Thai/English, push events, keeper wiring | done |
 
+## Test results
+
+Current `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` (clean):
+
+- **154 passed; 0 failed** (+20 `#[ignore]`d real-desktop / real-mpv tests run separately: `cargo test --workspace -- --ignored --test-threads=1`).
+
+**RAM (per renderer, measured):** ~214 MB RSS / ~152 MB VRAM at 30 fps steady (`renderer.log` `metrics`, real video); budget **260 MB RSS / 350 MB VRAM**; 60-min soak RSS 221→221 MB, growth -1 MB (`soak-result.json`); agent ~12 MB; keeper ~3 MB; GUI ~0 when closed. `tools/measure.ps1` re-measures.
+
 ## Contributing
 
 1. `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, run the
