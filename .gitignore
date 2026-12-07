@@ -11,3 +11,5 @@ ui/dist/
 crates/gui/tauri.production.json
 crates/gui/binaries/
 crates/gui/resources/
+agent.md
+review/

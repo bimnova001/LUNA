@@ -5,7 +5,7 @@
 <h1 align="center">LUNA</h1>
 
 <p align="center">
-  <b>Video wallpapers behind your Windows desktop icons โ€” low RAM, no crashes, no error dialogs.</b>
+  <b>Video wallpapers behind your Windows desktop icons — low RAM, no crashes, no error dialogs.</b>
 </p>
 
 <p align="center">
@@ -18,6 +18,8 @@
 </p>
 
 ---
+
+**Read in Thai:** [readme-th.md](readme-th.md)
 
 **LUNA** plays your video files as a wallpaper on the Windows desktop, *behind* your icons, at
 almost no cost. It is a rewrite in **Rust + Tauri 2**, built around one rule: **nothing is allowed
@@ -54,8 +56,8 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
   recover automatically with no duplicate windows.
 - **Assign + auto-pause.** Pick a different video per monitor. Pause on battery, on fullscreen
   apps/games, or when the session is locked; toggle from the tray. Pause never restarts anything.
-  Pause-on-fullscreen pauses when **any** app is covering the screen โ€” maximized (`rcWork`) or
-  true-fullscreen (`rcMonitor`), including UWP/`ApplicationFrameWindow` apps โ€” in **any z-order
+  Pause-on-fullscreen pauses when **any** app is covering the screen — maximized (`rcWork`) or
+  true-fullscreen (`rcMonitor`), including UWP/`ApplicationFrameWindow` apps — in **any z-order
   position**, even with a small windowed app on top; it resumes when nothing covers the screen.
   Shell/wallpaper windows, invisible tool/non-activating helpers, and the IME (`TextInputHost` /
   `Windows.UI.Core.CoreWindow`) never trigger it.
@@ -88,13 +90,13 @@ Wallpapers are managed over IPC; `gui.exe` (LUNA, Tauri 2) ships in Phase 3.
 Requirements: **Windows 10 1903+ / Windows 11 (x86_64)**, `libmpv-2.dll` beside the executables
 (shipped build **must** vendor an **LGPLv2.1+** build; `pwsh tools/fetch-mpv.ps1 -Lgpl` uses a documented
 LGPL source + best-effort marker scan, **not** proof of no-GPL linkage; the default dev fetch grabs a GPL
-build โ€” **do not** publish binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
+build — **do not** publish binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
 WebView2 (Evergreen) for the GUI.
 
 ## Build
 
 ```powershell
-# dev libmpv (DEV ONLY โ€” GPL; see note above)
+# dev libmpv (DEV ONLY — GPL; see note above)
 pwsh tools/fetch-mpv.ps1
 
 cargo check --workspace
@@ -132,7 +134,7 @@ pwsh tools/build-installer.ps1 -MpvDir D:\wallpaperengine_bim\vendor\mpv-lgpl\de
 
 `tools/build-installer.ps1` is honest about what it does **not** verify: a publishable build needs an
 **LGPLv2.1+** `libmpv-2.dll` (`pwsh tools/fetch-mpv.ps1 -Lgpl`; `-MpvDir vendor\mpv-lgpl\dev`, **not** the
-GPL sandbox `vendor\mpv\dev` โ€” local testing only); LGPL linkage is **not** auto-verified (legal review
+GPL sandbox `vendor\mpv\dev` — local testing only); LGPL linkage is **not** auto-verified (legal review
 required); and the produced MSI/NSIS **must be installed and launched on a clean Windows machine** before
 publishing. MSI upgrades use a stable `UpgradeCode` with `AllowSameVersionUpgrades`/`AllowDowngrades`
 (`crates/gui/wix/main.wxs`); user data/config/autostart are preserved. See `PRODUCTION.md`.
@@ -146,12 +148,12 @@ prefixed JSON protocol (`PROTOCOL_VERSION = 3`) over a per-session named pipe.
 
 Source: [docs/architecture.html](docs/architecture.html) (also exported [docs/architecture.png](docs/architecture.png)).
 
-- **agent.exe** ” tray, config, library, monitor identity, pause, single instance, autostart, IPC.
-- **renderer.exe** ” attach under `SHELLDLL_DefView`, `wid` embed, `vo=gpu-next`, `gpu-api=d3d11`,
+- **agent.exe** — tray, config, library, monitor identity, pause, single instance, autostart, IPC.
+- **renderer.exe** — attach under `SHELLDLL_DefView`, `wid` embed, `vo=gpu-next`, `gpu-api=d3d11`,
   `hwdec=d3d11va`, `--loop-file=inf --mute=yes`, `swapchain-depth=1`, no cache, 2 decode threads;
   optional named **pause event**; emits `Metrics` + `Ready`.
-- **keeper.exe** ” one-shot watchdog (Phase 2) / looping supervisor; `CREATE_NO_WINDOW`.
-- **gui.exe** ” Tauri 2 client; holds no authoritative state (Phase 3).
+- **keeper.exe** — one-shot watchdog (Phase 2) / looping supervisor; `CREATE_NO_WINDOW`.
+- **gui.exe** — Tauri 2 client; holds no authoritative state (Phase 3).
 
 ## IPC (pipe `\\.\pipe\bim-wallpaper-<session>`, `PROTOCOL_VERSION = 3`)
 
@@ -213,9 +215,9 @@ Current `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D
 
 ## License
 
-[MIT](LICENSE) ยฉ 2026 BIM Nova. libmpv is a separate library under its own license โ€” release
+[MIT](LICENSE) © 2026 BIM Nova. libmpv is a separate library under its own license — release
 builds **must** use an LGPLv2.1+ libmpv build; `pwsh tools/fetch-mpv.ps1 -Lgpl` sources one from a
-documented LGPL release + best-effort marker scan (**not** proof of no-GPL linkage โ€” verify + ship
+documented LGPL release + best-effort marker scan (**not** proof of no-GPL linkage — verify + ship
 licenses + legal review); the default `fetch-mpv.ps1` dev fetch pulls
 a GPL build for local testing only.
 
