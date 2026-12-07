@@ -494,7 +494,8 @@ fn renderer_pipe_name(instance: &str) -> String {
 
 fn renderer_args(state: &AgentState, spec: &StartSpec) -> Vec<String> {
     let settings = &state.config.settings;
-    vec![
+    let video = spec.video.sanitized();
+    let mut args = vec![
         "--file".to_string(),
         spec.path.display().to_string(),
         "--fps".to_string(),
@@ -515,7 +516,17 @@ fn renderer_args(state: &AgentState, spec: &StartSpec) -> Vec<String> {
         flag(settings.pause_on_lock, "pause-on-lock"),
         flag(settings.pause_on_minimized, "pause-on-minimized"),
         flag(settings.pause_on_screen_off, "pause-on-screen-off"),
-    ]
+    ];
+    args.extend([
+        flag(video.muted, "muted"),
+        "--brightness".to_string(), video.brightness.to_string(),
+        "--contrast".to_string(), video.contrast.to_string(),
+        "--saturation".to_string(), video.saturation.to_string(),
+        "--hue".to_string(), video.hue.to_string(),
+        "--gamma".to_string(), video.gamma.to_string(),
+        "--speed".to_string(), format!("{:.6}", video.speed),
+    ]);
+    args
 }
 
 fn flag(enabled: bool, name: &str) -> String {

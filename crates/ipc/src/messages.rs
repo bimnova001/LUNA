@@ -38,6 +38,11 @@ pub enum Request {
     RemoveWallpaper {
         id: Uuid,
     },
+    /// Replace per-video adjustments for one wallpaper.
+    SetWallpaperVideo {
+        id: Uuid,
+        video: bim_core::types::VideoSettings,
+    },
     Assign {
         monitor: MonitorKey,
         wallpaper: Option<Uuid>,

@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - (nothing yet)
 
+## [0.1.3] - 2026-12-07
+
+### Added
+- **Per-video adjustments.** Persisted independently per wallpaper, with `muted`, `brightness`, `contrast`, `saturation`, `hue`, `gamma`, `speed`, reset; renderer applies libmpv `mute`, `brightness`, `contrast`, `saturation`, `hue`, `gamma`, `speed`; GUI panel per video. Brightness/color `-100..=100`; speed `0.25..=4.0`; safe sanitize/clamp; existing wallpapers default to muted + neutral + `1.0`. Renderer restarts only when a video's applied spec changes; per-video `muted` no longer relies on global `audio=no`.
+- **Wallpaper search.** Case-insensitive search over title + path, original order, clear button, TH + EN; per-video settings preserved; supports larger libraries.
+
+### Changed
+- **Version → 0.1.3.** workspace `Cargo.toml`, `Cargo.lock`, `crates/gui/tauri.conf.json`, `crates/gui/tauri.production.json`, `package.json` + lock, WiX `main.wxs`; `PROTOCOL_VERSION` stays `3`, additive `Request::SetWallpaperVideo`.
+- **IPC** additive `SetWallpaperVideo { id, video }`; `VideoSettings`, `Wallpaper.video`, `AppliedSpec`, `StartSpec`, renderer CLI + `PlayerConfig`; no restart for pause/resume.
+
 ## [0.1.2] - 2026-12-06
 
 ### Added
@@ -58,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known / not verified at 0.1.0
 - LGPL linkage not auto-verified; verify install on clean machine; transparent/etc later; (see 0.1.2 + `review/`).
 
-[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/bimnova001/LUNA/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/bimnova001/LUNA/compare/v0.1.0...v0.1.2
 [0.1.0]: https://github.com/bimnova001/LUNA/releases/tag/v0.1.0

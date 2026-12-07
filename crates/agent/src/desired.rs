@@ -2,7 +2,7 @@
 
 use bim_core::config_store::{Assignment, SpanSettings};
 use bim_core::monitor::{EdidId, MonitorKey};
-use bim_core::types::{Settings, Wallpaper};
+use bim_core::types::{Settings, VideoSettings, Wallpaper};
 use bim_ipc::MonitorDto;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -16,12 +16,13 @@ pub struct Rect {
     pub h: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DesiredRenderer {
     pub monitor: MonitorKey,
     pub rect: Rect,
     pub wallpaper: Option<Uuid>,
     pub path: Option<PathBuf>,
+    pub video: VideoSettings,
 }
 
 /// How many attached monitors share each EDID. Identical panels (serial 0 is
@@ -59,6 +60,7 @@ pub fn plan(
             rect: union_rect(monitors),
             wallpaper: chosen.map(|w| w.id),
             path: chosen.map(|w| w.path.clone()),
+            video: chosen.map(|w| w.video).unwrap_or_default(),
         }];
     }
 
@@ -91,6 +93,7 @@ pub fn plan(
                 },
                 wallpaper: chosen.map(|w| w.id),
                 path: chosen.map(|w| w.path.clone()),
+                video: chosen.map(|w| w.video).unwrap_or_default(),
             }
         })
         .collect()
@@ -168,6 +171,7 @@ mod tests {
             crash_count: 0,
             blacklisted,
             missing,
+            video: Default::default(),
         }
     }
 

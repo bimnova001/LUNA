@@ -8,6 +8,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 
 use bim_core::fit::Fit;
+use bim_core::types::VideoSettings;
 use libloading::Library;
 use windows::Win32::Foundation::HWND;
 
@@ -47,11 +48,11 @@ pub enum PlayerEvent {
     Warning(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerConfig {
     pub fps_cap: u8,
     pub fit: Fit,
-    pub muted: bool,
+    pub video: VideoSettings,
 }
 
 impl Default for PlayerConfig {
@@ -59,7 +60,7 @@ impl Default for PlayerConfig {
         Self {
             fps_cap: 30,
             fit: Fit::Cover,
-            muted: true,
+            video: VideoSettings::default(),
         }
     }
 }
@@ -192,15 +193,22 @@ impl Player {
         player.option("gpu-api", "d3d11")?;
         player.option("hwdec", "d3d11va")?;
         player.option("video-sync", "audio")?;
-        // Memory budget (measured on 1080p30: 240 MB -> 225 MB with these):
-        // no audio pipeline, no demuxer thread, no cache, single-depth swapchain.
-        player.option("audio", "no")?;
+        // Keep memory bounded. Muted videos (the default) skip audio entirely;
+        // unmuted per-video output needs an audio pipeline. Restart on `muted`.
+        let video = cfg.video.sanitized();
+        player.option("audio", if video.muted { "no" } else { "auto" })?;
         player.option("demuxer-thread", "no")?;
         player.option("cache", "no")?;
         player.option("swapchain-depth", "1")?;
         player.option("vd-lavc-threads", "2")?;
         player.option("wid", &(hwnd.0 as isize).to_string())?;
-        player.option("mute", if cfg.muted { "yes" } else { "no" })?;
+        player.option("mute", if video.muted { "yes" } else { "no" })?;
+        player.option("brightness", &video.brightness.to_string())?;
+        player.option("contrast", &video.contrast.to_string())?;
+        player.option("saturation", &video.saturation.to_string())?;
+        player.option("hue", &video.hue.to_string())?;
+        player.option("gamma", &video.gamma.to_string())?;
+        player.option("speed", &format!("{:.6}", video.speed))?;
         if cfg.fps_cap > 0 {
             player.option("vf", &format!("fps={}", cfg.fps_cap))?;
         }

@@ -3,6 +3,8 @@
   import logoUrl from "./logo.svg";
   import { t, type Lang } from "./i18n";
   import { applyTheme, loadTheme, saveTheme, type ThemeState, type ThemeName, type CustomTheme } from "./theme";
+  import { sanitizedVideo, type VideoSettings } from "./wallpaperSettings";
+  import { filterWallpapers } from "./wallpaperSearch";
   import { agentState, connected, startPush, request, refresh, lastError } from "./store";
   // @ts-expect-error Tauri provides convertFileSrc at runtime inside gui.exe
   import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -15,6 +17,8 @@
   );
 
   let library = $derived($agentState?.library ?? []);
+  let wallpaperQuery = $state<string>("");
+  let shownLibrary = $derived(filterWallpapers(library as any[], wallpaperQuery));
   let monitors = $derived($agentState?.monitors ?? []);
   let renderers = $derived($agentState?.renderers ?? []);
   let assignments = $derived($agentState?.assignments ?? []);
@@ -80,6 +84,19 @@
   }
   async function assign(monitor: any, id: string | null) {
     await request({ Assign: { monitor: monKey(monitor), wallpaper: id } });
+    await refresh();
+  }
+  function videoFor(wallpaper: any): VideoSettings {
+    return sanitizedVideo((wallpaper as any)?.video ?? {});
+  }
+  async function updateWallpaperVideo(id: string, patch: Partial<VideoSettings>) {
+    const wallpaper = library.find((w: any) => w.id === id) as any;
+    const video = sanitizedVideo({ ...videoFor(wallpaper), ...patch });
+    await request({ SetWallpaperVideo: { id, video } });
+    await refresh();
+  }
+  async function resetWallpaperVideo(id: string) {
+    await request({ SetWallpaperVideo: { id, video: sanitizedVideo(undefined) } });
     await refresh();
   }
   async function setSpanningPick(id: string | null) {
@@ -218,8 +235,19 @@
       {#if library.length === 0}
         <p class="empty">{t(lang, "wallpapers.empty")}</p>
       {:else}
+        <div class="toolbar wallpaper-search">
+          <label class="field inline">{t(lang, "wallpapers.search")}
+            <input type="search" bind:value={wallpaperQuery} placeholder={t(lang, "wallpapers.search_placeholder")} />
+          </label>
+          {#if wallpaperQuery.trim()}<button onclick={() => (wallpaperQuery = "")}>{t(lang, "wallpapers.search_clear")}</button>{/if}
+          <span class="small" aria-live="polite">{t(lang, "wallpapers.search_results")}: {shownLibrary.length} / {library.length}</span>
+        </div>
+        {#if shownLibrary.length === 0}
+          <p class="empty">{t(lang, "wallpapers.search_no_match")}</p>
+        {:else}
         <ul class="grid">
-          {#each library as w}
+          {#each shownLibrary as w}
+            {@const v = videoFor(w as any)}
             <li class="card">
               <div class="card-media">
                 {#await thumbSrc(w) then src}
@@ -247,10 +275,37 @@
                   {/if}
                   <button class="danger" onclick={() => removeWallpaper((w as any).id)}>{t(lang, "wallpapers.remove")}</button>
                 </div>
+                <details class="video-settings">
+                  <summary>{t(lang, "wallpapers.video_settings")}</summary>
+                  <label class="row check">
+                    <input type="checkbox" checked={v.muted} onchange={(e) => updateWallpaperVideo((w as any).id, { muted: (e.target as HTMLInputElement).checked })} />
+                    {t(lang, "wallpapers.video_muted")}
+                  </label>
+                  <label class="field">{t(lang, "wallpapers.video_brightness")} <output>{v.brightness}</output>
+                    <input type="range" min="-100" max="100" step="1" value={v.brightness} onchange={(e) => updateWallpaperVideo((w as any).id, { brightness: Number((e.target as HTMLInputElement).value) })} />
+                  </label>
+                  <label class="field">{t(lang, "wallpapers.video_contrast")} <output>{v.contrast}</output>
+                    <input type="range" min="-100" max="100" step="1" value={v.contrast} onchange={(e) => updateWallpaperVideo((w as any).id, { contrast: Number((e.target as HTMLInputElement).value) })} />
+                  </label>
+                  <label class="field">{t(lang, "wallpapers.video_saturation")} <output>{v.saturation}</output>
+                    <input type="range" min="-100" max="100" step="1" value={v.saturation} onchange={(e) => updateWallpaperVideo((w as any).id, { saturation: Number((e.target as HTMLInputElement).value) })} />
+                  </label>
+                  <label class="field">{t(lang, "wallpapers.video_hue")} <output>{v.hue}</output>
+                    <input type="range" min="-100" max="100" step="1" value={v.hue} onchange={(e) => updateWallpaperVideo((w as any).id, { hue: Number((e.target as HTMLInputElement).value) })} />
+                  </label>
+                  <label class="field">{t(lang, "wallpapers.video_gamma")} <output>{v.gamma}</output>
+                    <input type="range" min="-100" max="100" step="1" value={v.gamma} onchange={(e) => updateWallpaperVideo((w as any).id, { gamma: Number((e.target as HTMLInputElement).value) })} />
+                  </label>
+                  <label class="field">{t(lang, "wallpapers.video_speed")} <output>{v.speed.toFixed(2)}x</output>
+                    <input type="range" min="0.25" max="4" step="0.05" value={v.speed} onchange={(e) => updateWallpaperVideo((w as any).id, { speed: Number((e.target as HTMLInputElement).value) })} />
+                  </label>
+                  <button onclick={() => resetWallpaperVideo((w as any).id)}>{t(lang, "wallpapers.video_reset")}</button>
+                </details>
               </div>
             </li>
           {/each}
         </ul>
+        {/if}
       {/if}
 
     {:else if tab === "monitors"}
@@ -511,6 +566,16 @@
   .nums { font-variant-numeric: tabular-nums; }
   .card .actions { margin-top: 4px; }
   .card .actions button { font-size: 12px; padding: 5px 9px; }
+  .wallpaper-search { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+  .wallpaper-search .field.inline { flex: 1 1 240px; }
+  .wallpaper-search input[type="search"] { flex: 1; min-width: 140px; }
+  .video-settings { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .video-settings summary { cursor: pointer; color: var(--ink); font-size: 13px; font-weight: 500; }
+  .video-settings .field { margin: 9px 0; }
+  .video-settings .check { margin: 6px 0; }
+  .video-settings output { float: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .video-settings input[type="range"] { width: 100%; accent-color: var(--accent); padding: 0; border: 0; background: transparent; }
+  .video-settings button { align-self: flex-start; font-size: 12px; padding: 5px 9px; }
 
   .list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .list li { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 8px; }

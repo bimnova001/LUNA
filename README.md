@@ -54,6 +54,9 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
   screens (**spanning**, opt-in, off by default). Stable monitor identity from EDID; duplicate
   identical panels are told apart by Windows display name. Monitor hot-plug and Explorer restarts
   recover automatically with no duplicate windows.
+- **Per-video adjustments.** Every wallpaper has independent **muted**, **brightness**, **contrast**,
+  **saturation**, **hue**, **gamma**, **speed** (`-100..=100`, speed `0.25..=4.0`, muted + neutral +
+  `1.0` defaults; reset; persisted). Search the library by **title or path** (case-insensitive).
 - **Assign + auto-pause.** Pick a different video per monitor. Pause on battery, on fullscreen
   apps/games, or when the session is locked; toggle from the tray. Pause never restarts anything.
   Pause-on-fullscreen pauses when **any** app is covering the screen — maximized (`rcWork`) or

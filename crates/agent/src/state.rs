@@ -2,7 +2,7 @@
 
 use bim_core::config_store::{AppConfig, ConfigStore, LoadOutcome};
 use bim_core::monitor::MonitorKey;
-use bim_core::types::FpsCap;
+use bim_core::types::{FpsCap, VideoSettings};
 use bim_core::Fit;
 use bim_ipc::{AgentStateDto, MetricsSnapshot, MonitorDto, RendererStatusDto};
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use crate::backoff::RestartPolicy;
 use crate::desired::Rect;
 
 /// What a live renderer was started with, so a change can restart it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AppliedSpec {
     pub path: PathBuf,
     pub rect: Rect,
@@ -26,6 +26,8 @@ pub struct AppliedSpec {
     pub pause_on_lock: bool,
     pub pause_on_minimized: bool,
     pub pause_on_screen_off: bool,
+    /// Per-wallpaper renderer adjustments.
+    pub video: VideoSettings,
 }
 
 pub struct AgentState {

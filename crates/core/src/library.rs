@@ -183,6 +183,7 @@ pub fn import(path: &Path, thumbs_dir: &Path, tools: &FfmpegTools) -> Result<Wal
         crash_count: 0,
         blacklisted: false,
         missing: false,
+        video: Default::default(),
     })
 }
 
@@ -247,6 +248,7 @@ mod tests {
             crash_count: 0,
             blacklisted: false,
             missing: false,
+            video: Default::default(),
         }
     }
 

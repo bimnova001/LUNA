@@ -13,7 +13,7 @@ use crate::state::{AgentState, AppliedSpec, monitor_label};
 use bim_core::config_store::Assignment;
 use bim_core::library;
 use bim_core::monitor::MonitorKey;
-use bim_core::types::Wallpaper;
+use bim_core::types::{VideoSettings, Wallpaper};
 use bim_ipc::{
     Event, MetricsSnapshot, MonitorDto, PROTOCOL_VERSION, RendererMetrics, RendererStateDto,
     RendererStatusDto, Request,
@@ -32,6 +32,7 @@ pub struct StartSpec {
     pub rect: Rect,
     pub path: PathBuf,
     pub instance: String,
+    pub video: VideoSettings,
 }
 
 #[derive(Debug)]
@@ -213,6 +214,18 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
             vec![send_reply(reply, Event::Metrics(metrics))]
         }
         Request::ImportVideos { paths } => vec![Action::Import { paths, reply }],
+        Request::SetWallpaperVideo { id, video } => {
+            let video = video.sanitized();
+            let Some(wallpaper) = state.config.library.iter_mut().find(|w| w.id == id) else {
+                return vec![send_reply(reply, Event::StateChanged(state.to_dto()))];
+            };
+            if wallpaper.video != video {
+                wallpaper.video = video;
+                changed(state, reply)
+            } else {
+                vec![send_reply(reply, Event::StateChanged(state.to_dto()))]
+            }
+        }
         Request::RemoveWallpaper { id } => {
             library::remove(&mut state.config.library, id);
             for assignment in &mut state.config.assignments {
@@ -601,6 +614,7 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
             pause_on_lock: s.pause_on_lock,
             pause_on_minimized: s.pause_on_minimized,
             pause_on_screen_off: s.pause_on_screen_off,
+            video: entry.video.sanitized(),
         };
         let running = state.renderers.iter().any(|renderer| {
             renderer.monitor == label
@@ -640,6 +654,7 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
             rect: entry.rect,
             path,
             instance,
+            video: desired.video,
         });
         upsert_status(
             state,
@@ -775,7 +790,7 @@ mod tests {
         AppConfig, Assignment, SCHEMA_VERSION, SpanSettings,
     };
     use bim_core::monitor::MonitorKey;
-    use bim_core::types::{Settings, Wallpaper};
+    use bim_core::types::{Settings, VideoSettings, Wallpaper};
     use bim_ipc::{
         ClientKind, Event, MonitorDto, PROTOCOL_VERSION, RendererStateDto, RendererStatusDto,
         Request,
@@ -816,6 +831,7 @@ mod tests {
             crash_count: 0,
             blacklisted: false,
             missing: false,
+            video: Default::default(),
         }
     }
 
@@ -861,6 +877,88 @@ mod tests {
 
     fn reply_pair() -> (Sender<Event>, std::sync::mpsc::Receiver<Event>) {
         channel()
+    }
+
+    #[test]
+    fn set_wallpaper_video_persists_clamps_and_restarts_only_matching_renderer() {
+        let mut state = state_two_monitors();
+        let id = state.config.library[0].id;
+        let before_other = state.config.library[1].video;
+        state.renderers = vec![status("D1"), status("D2")];
+        let base = super::AppliedSpec {
+            path: state.config.library[0].path.clone(),
+            rect: Rect { x: 0, y: 0, w: 1920, h: 1080 },
+            fps: bim_core::types::FpsCap::Fps30,
+            fit: bim_core::Fit::Cover,
+            pause_on_battery: true,
+            pause_on_fullscreen: true,
+            pause_on_lock: true,
+            pause_on_minimized: true,
+            pause_on_screen_off: true,
+            video: VideoSettings::default(),
+        };
+        state.applied.insert("D1".to_string(), base.clone());
+        state.applied.insert(
+            "D2".to_string(),
+            super::AppliedSpec {
+                path: state.config.library[1].path.clone(),
+                rect: Rect { x: 1920, y: 0, w: 1920, h: 1080 },
+                ..base.clone()
+            },
+        );
+        let (reply, _rx) = reply_pair();
+        let actions = apply(
+            &mut state,
+            Command::FromPipe {
+                request: Request::SetWallpaperVideo {
+                    id,
+                    video: VideoSettings {
+                        muted: false,
+                        brightness: 999,
+                        contrast: -999,
+                        saturation: 34,
+                        hue: -45,
+                        gamma: 50,
+                        speed: 99.0,
+                    },
+                },
+                reply,
+            },
+        );
+
+        let video = state.config.library[0].video;
+        assert_eq!(video.brightness, 100);
+        assert_eq!(video.contrast, -100);
+        assert_eq!(video.saturation, 34);
+        assert_eq!(video.hue, -45);
+        assert_eq!(video.gamma, 50);
+        assert!((video.speed - 4.0).abs() < f64::EPSILON);
+        assert!(!video.muted);
+        assert_eq!(state.config.library[1].video, before_other);
+        let stops: Vec<MonitorKey> = actions
+            .iter()
+            .filter_map(|a| match a { Action::StopRenderer(key) => Some(key.clone()), _ => None })
+            .collect();
+        assert_eq!(stops, vec![key("D1")]);
+        let specs = started(&actions).expect("restart matching renderer");
+        assert!(specs.iter().any(|s| s.monitor == key("D1") && s.video == video));
+        assert!(specs.iter().all(|s| s.monitor != key("D2")));
+    }
+
+    #[test]
+    fn set_wallpaper_video_unknown_id_is_noop() {
+        let mut state = state_two_monitors();
+        let snapshot = state.config.clone();
+        let (reply, _rx) = reply_pair();
+        let actions = apply(
+            &mut state,
+            Command::FromPipe {
+                request: Request::SetWallpaperVideo { id: Uuid::new_v4(), video: VideoSettings::default() },
+                reply,
+            },
+        );
+        assert_eq!(state.config, snapshot);
+        assert!(!actions.iter().any(|a| matches!(a, Action::Persist | Action::StopRenderer(_))));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use bim_core::fit::Fit;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Args {
     pub file: PathBuf,
     pub fps_cap: u8,
@@ -11,6 +11,18 @@ pub struct Args {
     pub duration_secs: Option<u64>,
     pub pipe: Option<String>,
     pub muted: bool,
+    /// Per-video brightness adjustment, clamped to -100..=100.
+    pub brightness: i32,
+    /// Per-video contrast adjustment, clamped to -100..=100.
+    pub contrast: i32,
+    /// Per-video saturation adjustment, clamped to -100..=100.
+    pub saturation: i32,
+    /// Per-video hue adjustment, clamped to -100..=100.
+    pub hue: i32,
+    /// Per-video gamma adjustment, clamped to -100..=100.
+    pub gamma: i32,
+    /// Per-video playback speed, clamped to 0.25..=4.0.
+    pub speed: f64,
     /// Window rect in physical pixels; None = the whole virtual desktop.
     pub rect: Option<(i32, i32, i32, i32)>,
     /// Named event the agent sets to pause this renderer.
@@ -32,7 +44,8 @@ pub struct Args {
 }
 
 pub const USAGE: &str = "renderer --file <video> [--fps 30|60] [--fit cover|contain|stretch|original] \
-[--duration <secs>] [--pipe <name>] [--rect x,y,w,h] [--pause-event <name>] [--unmute] [--no-pause-policy] \
+[--duration <secs>] [--pipe <name>] [--rect x,y,w,h] [--pause-event <name>] [--muted|--no-muted|--unmute] [--no-pause-policy] \
+[--brightness -100..100] [--contrast -100..100] [--saturation -100..100] [--hue -100..100] [--gamma -100..100] [--speed 0.25..4] \
 [--pause-on-battery|--no-pause-on-battery] [--pause-on-fullscreen|--no-pause-on-fullscreen] \
 [--pause-on-lock|--no-pause-on-lock]";
 
@@ -43,6 +56,12 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut duration_secs = None;
     let mut pipe = None;
     let mut muted = true;
+    let mut brightness = 0i32;
+    let mut contrast = 0i32;
+    let mut saturation = 0i32;
+    let mut hue = 0i32;
+    let mut gamma = 0i32;
+    let mut speed = 1.0f64;
     let mut rect = None;
     let mut pause_event = None;
     let mut respect_pause_policy = true;
@@ -85,7 +104,15 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--pipe" => pipe = Some(value("--pipe")?),
             "--rect" => rect = Some(parse_rect(&value("--rect")?)?),
             "--pause-event" => pause_event = Some(value("--pause-event")?),
+            "--muted" => muted = true,
+            "--no-muted" => muted = false,
             "--unmute" => muted = false,
+            "--brightness" => brightness = value("--brightness")?.parse().map_err(|_| "--brightness must be an integer".to_string())?,
+            "--contrast" => contrast = value("--contrast")?.parse().map_err(|_| "--contrast must be an integer".to_string())?,
+            "--saturation" => saturation = value("--saturation")?.parse().map_err(|_| "--saturation must be an integer".to_string())?,
+            "--hue" => hue = value("--hue")?.parse().map_err(|_| "--hue must be an integer".to_string())?,
+            "--gamma" => gamma = value("--gamma")?.parse().map_err(|_| "--gamma must be an integer".to_string())?,
+            "--speed" => speed = value("--speed")?.parse().map_err(|_| "--speed must be a number".to_string())?,
             "--no-pause-policy" => respect_pause_policy = false,
             "--pause-on-battery" => pause_on_battery = true,
             "--no-pause-on-battery" => pause_on_battery = false,
@@ -112,6 +139,12 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         duration_secs,
         pipe,
         muted,
+        brightness,
+        contrast,
+        saturation,
+        hue,
+        gamma,
+        speed,
         rect,
         pause_event,
         respect_pause_policy,
@@ -190,6 +223,33 @@ mod tests {
         assert_eq!(parsed.duration_secs, Some(90));
         assert_eq!(parsed.pipe.as_deref(), Some("bim-test"));
         assert!(!parsed.muted);
+    }
+
+    #[test]
+    fn parses_per_video_settings_and_muted_aliases() {
+        let parsed = parse(args(&[
+            "--file", "a.mp4",
+            "--muted",
+            "--brightness", "150",
+            "--contrast", "-150",
+            "--saturation", "35",
+            "--hue", "-45",
+            "--gamma", "50",
+            "--speed", "1.5",
+        ]))
+        .expect("parse");
+        assert!(parsed.muted);
+        assert_eq!(parsed.brightness, 150);
+        assert_eq!(parsed.contrast, -150);
+        assert_eq!(parsed.saturation, 35);
+        assert_eq!(parsed.hue, -45);
+        assert_eq!(parsed.gamma, 50);
+        assert!((parsed.speed - 1.5).abs() < f64::EPSILON);
+
+        let unmuted = parse(args(&["--file", "a.mp4", "--no-muted"])).expect("parse");
+        assert!(!unmuted.muted);
+        let unmuted = parse(args(&["--file", "a.mp4", "--unmute"])).expect("parse");
+        assert!(!unmuted.muted);
     }
 
     #[test]

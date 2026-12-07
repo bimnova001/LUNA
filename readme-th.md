@@ -49,6 +49,9 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
   ไม่ใช้ `MessageBox`, ไม่ใช้ WER; log ลงไฟล์เสมอ.
 - **หลายจอ + spanning.** renderer 1 ต่อจอ หรือยืดวิดีโอข้ามทุกจอ (**spanning**, opt-in, default ปิด).
   monitor identity ใช้ EDID; จอที่ EDID ซ้ำแยกด้วยชื่อจอ Windows; รองรับ hot-plug + Explorer restart.
+- **ตั้งค่าแยกแต่ละ video.** แต่ละวิดีโอมี **ปิดเสียง**, **ความสว่าง**, **contrast**, **ความเข้มสี**,
+  **Hue/สี**, **Gamma**, **ความเร็ว** (`-100..=100`, speed `0.25..=4.0`, default `1.0`; reset; persisted).
+  **ค้นหา**วิดีโอด้วยชื่อหรือ path, case-insensitive.
 - **เลือกวิดีโอต่อจอ + auto-pause.** pause เมื่อใช้แบตเตอรี่, fullscreen/maximized app,
   screen lock, หรือ screen off (ตามที่เปิดใช้); toggle จาก tray; **pause ไม่ restart อะไร**.
 - **Pause on fullscreen.** pause เมื่อ **แอปใดๆ cover หน้าจอ** — maximized (`rcWork`) หรือ
@@ -188,7 +191,7 @@ Protocol v3 push. `StateChanged`, not legacy `State`. `Event::StateChanged`. `Re
 ## Repository layout
 
 ```text
-Cargo.toml                 workspace, version 0.1.2, lints, MIT
+Cargo.toml                 workspace, version 0.1.3, lints, MIT
 Cargo.lock
 rust-toolchain.toml
 agent.md                   detailed guide for other AI agents
@@ -223,9 +226,9 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 
 ## Status
 
-- Phase 0–3 done; `PROTOCOL_VERSION=3`. version `0.1.2`. `apply()` pure-no-I/O with `Instant::now`/`Uuid::new_v4` caveat.
+- Phase 0–3 done; `PROTOCOL_VERSION=3`. version `0.1.3`. `apply()` pure-no-I/O with `Instant::now`/`Uuid::new_v4` caveat.
 - `cargo test --workspace` + `cargo clippy -D warnings` workflow; GUI `npm run build`; `node --test`. 
-- Current project test result in README; `CHANGELOG` 0.1.2. Real-desktop/real-mpv `#[ignore]`, `smoke-*`, `measure`, `soak` run separately. 
+- Current project test result in README; `CHANGELOG` 0.1.3. Real-desktop/real-mpv `#[ignore]`, `smoke-*`, `measure`, `soak` run separately.
 - RAM measurement from README; not re-measure. **Not verified** transparent real Windows/WebView2, `windowEffects`, `color-mix`, `backdrop-filter`, opaque fallback, multi-renderer no-lost-line, `retention_days`, `theme.json`, raw JSON, `cargo test --ignored` unless run. 
 - Current `agent.md` says no claims without evidence. 
 
@@ -236,7 +239,7 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 3. **No error dialogs ever**; log `%LOCALAPPDATA%\BIMWallpaper\logs`.
 4. Keep `apply()` pure; I/O only main loop. no I/O in `apply`; report `Instant::now`/`Uuid::new_v4` caveat. 
 5. No secrets in commits; `.superpowers/` gitignored; `review/` not committed; don't force push; don't push `review/`. 
-6. Version `0.1.2`; `PROTOCOL_VERSION=3`; don't claim verified. 
+6. Version `0.1.3`; `PROTOCOL_VERSION=3`; don't claim verified.
 7. Current docs `CHANGELOG`, `PRODUCTION`, `README`, `agent.md`. 
 
 ## License

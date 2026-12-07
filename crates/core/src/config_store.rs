@@ -19,7 +19,7 @@ pub struct SpanSettings {
     pub wallpaper: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
     pub schema: u32,
     pub settings: Settings,
@@ -45,7 +45,7 @@ pub struct LoadProblem {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LoadOutcome {
     Loaded(AppConfig),
     Recovered(AppConfig, LoadProblem),

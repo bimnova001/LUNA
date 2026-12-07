@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use bim_core::monitor::MonitorKey;
+use bim_core::types::VideoSettings;
 use bim_ipc::{Event, MetricsSnapshot, PipeConn, PipeServer, encode, write_frame};
 
 use crate::cli::Args;
@@ -87,7 +88,16 @@ pub fn run(args: Args) -> i32 {
     let player_config = PlayerConfig {
         fps_cap: args.fps_cap,
         fit: args.fit,
-        muted: args.muted,
+        video: VideoSettings {
+            muted: args.muted,
+            brightness: args.brightness,
+            contrast: args.contrast,
+            saturation: args.saturation,
+            hue: args.hue,
+            gamma: args.gamma,
+            speed: args.speed,
+        }
+        .sanitized(),
     };
     let mut player = match Player::new(surface.hwnd(), &args.file, player_config) {
         Ok(player) => player,

@@ -1,5 +1,6 @@
 //! Requires an interactive desktop session + libmpv-2.dll in vendor/mpv/dev.
 
+use bim_core::types::VideoSettings;
 use bim_renderer::desktop::{WallpaperSurface, virtual_screen_rect};
 use bim_renderer::mpv::{EndReason, Player, PlayerConfig, PlayerEvent};
 use std::path::{Path, PathBuf};
@@ -143,4 +144,28 @@ fn thai_path_loads() {
         wait_loaded(&mut player, Duration::from_secs(10)),
         "Thai file path must load"
     );
+}
+
+#[test]
+#[ignore]
+fn unmuted_per_video_adjustments_start() {
+    let file = ensure_video("1080p30.mp4", "1920x1080", 30, 6);
+    let surface = WallpaperSurface::create(virtual_screen_rect()).expect("window");
+    let player = Player::new(
+        surface.hwnd(),
+        &file,
+        PlayerConfig {
+            video: VideoSettings {
+                muted: false,
+                brightness: 10,
+                contrast: 20,
+                saturation: 30,
+                hue: -15,
+                gamma: 15,
+                speed: 1.5,
+            },
+            ..Default::default()
+        },
+    );
+    assert!(player.is_ok(), "unmuted per-video renderer starts: {:?}", player.err());
 }

@@ -117,6 +117,7 @@ fn write_config(dir: &Path, video: &Path) {
         crash_count: 0,
         blacklisted: false,
         missing: false,
+        video: Default::default(),
     };
     let config = AppConfig {
         assignments: vec![Assignment {

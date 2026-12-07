@@ -60,7 +60,66 @@ impl Default for Settings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Per-wallpaper video adjustments persisted independently for every video.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VideoSettings {
+    /// Silence this video. Wallpapers are muted by default.
+    pub muted: bool,
+    /// Brightness adjustment, -100..=100. Neutral = 0.
+    pub brightness: i32,
+    /// Contrast adjustment, -100..=100. Neutral = 0.
+    pub contrast: i32,
+    /// Color saturation adjustment, -100..=100. Neutral = 0.
+    pub saturation: i32,
+    /// Hue rotation, -100..=100. Neutral = 0.
+    pub hue: i32,
+    /// Gamma adjustment, -100..=100. Neutral = 0.
+    pub gamma: i32,
+    /// Playback speed multiplier, clamped to 0.25..=4.0. Normal = 1.0.
+    pub speed: f64,
+}
+
+impl VideoSettings {
+    pub const MIN_COLOR: i32 = -100;
+    pub const MAX_COLOR: i32 = 100;
+    pub const MIN_SPEED: f64 = 0.25;
+    pub const MAX_SPEED: f64 = 4.0;
+
+    pub fn sanitized(self) -> Self {
+        let clamp_color = |value: i32| value.clamp(Self::MIN_COLOR, Self::MAX_COLOR);
+        let speed = if self.speed.is_finite() {
+            self.speed.clamp(Self::MIN_SPEED, Self::MAX_SPEED)
+        } else {
+            1.0
+        };
+        Self {
+            muted: self.muted,
+            brightness: clamp_color(self.brightness),
+            contrast: clamp_color(self.contrast),
+            saturation: clamp_color(self.saturation),
+            hue: clamp_color(self.hue),
+            gamma: clamp_color(self.gamma),
+            speed,
+        }
+    }
+}
+
+impl Default for VideoSettings {
+    fn default() -> Self {
+        Self {
+            muted: true,
+            brightness: 0,
+            contrast: 0,
+            saturation: 0,
+            hue: 0,
+            gamma: 0,
+            speed: 1.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wallpaper {
     pub id: Uuid,
     pub path: PathBuf,
@@ -71,11 +130,13 @@ pub struct Wallpaper {
     pub crash_count: u32,
     pub blacklisted: bool,
     pub missing: bool,
+    #[serde(default)]
+    pub video: VideoSettings,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Fit, FpsCap, Settings, Wallpaper};
+    use super::{Fit, FpsCap, Settings, VideoSettings, Wallpaper};
     use std::path::PathBuf;
 
     #[test]
@@ -103,6 +164,69 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_without_video_uses_neutral_defaults_and_keeps_other_fields() {
+        let w = Wallpaper {
+            id: uuid::Uuid::new_v4(),
+            path: PathBuf::from("a.mp4"),
+            title: "a".into(),
+            duration_ms: Some(1000),
+            thumb: PathBuf::from("a.jpg"),
+            import_hash: "hash".into(),
+            crash_count: 2,
+            blacklisted: true,
+            missing: false,
+            video: Default::default(),
+        };
+        let mut json = serde_json::to_value(w).expect("serialize");
+        json.as_object_mut().expect("object").remove("video");
+        let back: Wallpaper = serde_json::from_value(json).expect("legacy wallpaper");
+        assert_eq!(back.video, VideoSettings::default());
+        assert_eq!(back.title, "a");
+        assert_eq!(back.crash_count, 2);
+        assert!(back.blacklisted);
+    }
+
+    #[test]
+    fn video_settings_default_are_neutral_muted_sound() {
+        let video = VideoSettings::default();
+        assert!(video.muted);
+        assert_eq!(video.brightness, 0);
+        assert_eq!(video.contrast, 0);
+        assert_eq!(video.saturation, 0);
+        assert_eq!(video.hue, 0);
+        assert_eq!(video.gamma, 0);
+        assert!((video.speed - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn video_settings_sanitize_clamps_invalid_and_out_of_range() {
+        let video = VideoSettings {
+            muted: false,
+            brightness: 999,
+            contrast: -999,
+            saturation: 42,
+            hue: -42,
+            gamma: 100,
+            speed: f64::NAN,
+        }
+        .sanitized();
+        assert!(!video.muted);
+        assert_eq!(video.brightness, 100);
+        assert_eq!(video.contrast, -100);
+        assert_eq!(video.saturation, 42);
+        assert_eq!(video.hue, -42);
+        assert_eq!(video.gamma, 100);
+        assert!((video.speed - 1.0).abs() < f64::EPSILON);
+
+        let slow = VideoSettings { speed: 0.01, ..Default::default() }.sanitized();
+        let fast = VideoSettings { speed: 99.0, ..Default::default() }.sanitized();
+        let infinite = VideoSettings { speed: f64::INFINITY, ..Default::default() }.sanitized();
+        assert!((slow.speed - 0.25).abs() < f64::EPSILON);
+        assert!((fast.speed - 4.0).abs() < f64::EPSILON);
+        assert!((infinite.speed - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
     fn wallpaper_roundtrips_json() {
         let w = Wallpaper {
             id: uuid::Uuid::new_v4(),
@@ -114,6 +238,7 @@ mod tests {
             crash_count: 0,
             blacklisted: false,
             missing: false,
+            video: Default::default(),
         };
         let text = serde_json::to_string(&w).expect("serialize");
         let back: Wallpaper = serde_json::from_str(&text).expect("deserialize");
