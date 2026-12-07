@@ -208,6 +208,8 @@ Current `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D
 
 ## Contributing
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, project rules, packaging, and the log-retention policy.
+
 1. `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, run the
    `#[ignore]`d suite on a real desktop before merging.
 2. **No dialogs, no panics on user paths, no memory growth.** Add measured numbers for anything

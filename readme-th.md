@@ -234,6 +234,8 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 
 ## Contributing
 
+ดู [CONTRIBUTING.md](CONTRIBUTING.md) สำหรับ setup, test, กฎโปรเจกต์, packaging, log retention.
+
 1. `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt`; GUI `npm run build`, `node --test`; ignored real-desktop before merging.
 2. **No dialogs, no panics on user paths, no memory growth.** measured numbers for media changes.
 3. **No error dialogs ever**; log `%LOCALAPPDATA%\BIMWallpaper\logs`.
