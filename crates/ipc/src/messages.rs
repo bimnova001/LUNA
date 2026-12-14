@@ -2,7 +2,7 @@
 
 use bim_core::config_store::{Assignment, SpanSettings};
 use bim_core::monitor::MonitorKey;
-use bim_core::types::{Settings, Wallpaper};
+use bim_core::types::{GpuAdapter, Settings, Wallpaper};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
@@ -93,6 +93,9 @@ pub struct AgentStateDto {
     pub spanning: SpanSettings,
     pub renderers: Vec<RendererStatusDto>,
     pub monitors: Vec<MonitorDto>,
+    /// GPUs the user can pick for rendering (DXGI adapters).
+    #[serde(default)]
+    pub gpus: Vec<GpuAdapter>,
     /// True while the agent has paused every renderer (tray or IPC).
     pub paused: bool,
 }
@@ -203,6 +206,29 @@ mod tests {
         let state = AgentStateDto::default();
         assert!(state.monitors.is_empty() && state.renderers.is_empty());
         assert!(state.library.is_empty());
+        assert!(state.gpus.is_empty());
+    }
+
+    #[test]
+    fn agent_state_gpus_roundtrip_and_old_payload_defaults() {
+        let state = AgentStateDto {
+            gpus: vec![GpuAdapter {
+                luid: 42,
+                name: "NVIDIA GeForce RTX 4070".into(),
+                vendor_id: 0x10DE,
+                dedicated_vram_bytes: 12 * 1024 * 1024 * 1024,
+                software: false,
+            }],
+            ..Default::default()
+        };
+        let back: AgentStateDto = decode(&encode(&state).unwrap()).unwrap();
+        assert_eq!(back.gpus, state.gpus);
+
+        // Protocol 3 client from before the GPU list must still decode.
+        let mut json = serde_json::to_value(&state).unwrap();
+        json.as_object_mut().unwrap().remove("gpus");
+        let legacy: AgentStateDto = serde_json::from_value(json).unwrap();
+        assert!(legacy.gpus.is_empty());
     }
 }
 

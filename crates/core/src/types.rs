@@ -22,6 +22,59 @@ pub enum Language {
 
 fn default_true() -> bool { true }
 
+/// A physical GPU (DXGI adapter) that can render wallpapers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct GpuAdapter {
+    /// Packed DXGI LUID (`high << 32 | low`). Stable for an adapter while the
+    /// machine is running; the name is the fallback across driver updates.
+    pub luid: u64,
+    /// DXGI adapter description, e.g. `NVIDIA GeForce RTX 4070`.
+    pub name: String,
+    pub vendor_id: u32,
+    /// Dedicated video memory reported by DXGI, in bytes.
+    pub dedicated_vram_bytes: u64,
+    /// Microsoft Basic Render Driver or another software adapter.
+    pub software: bool,
+}
+
+/// Persisted GPU choice. A missing/`None` value means "let Windows choose".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct GpuSelection {
+    /// DXGI LUID; matched first.
+    pub luid: u64,
+    /// Adapter name. Used when the LUID changed and for libmpv's
+    /// `d3d11-adapter` option.
+    pub name: String,
+}
+
+impl GpuSelection {
+    /// True when this points at no real adapter (`luid == 0` and no name).
+    pub fn is_empty(&self) -> bool {
+        self.luid == 0 && self.name.trim().is_empty()
+    }
+
+    /// Resolve against the adapters currently present: LUID first, then a
+    /// case-insensitive name match. Returns `None` for an empty or stale choice.
+    pub fn resolve<'a>(&self, adapters: &'a [GpuAdapter]) -> Option<&'a GpuAdapter> {
+        if self.is_empty() {
+            return None;
+        }
+        if self.luid != 0
+            && let Some(found) = adapters.iter().find(|adapter| adapter.luid == self.luid)
+        {
+            return Some(found);
+        }
+        let name = self.name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        adapters
+            .iter()
+            .find(|adapter| adapter.name.eq_ignore_ascii_case(name))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -40,6 +93,9 @@ pub struct Settings {
     pub keep_agent_alive: bool,
     pub spanning: bool,
     pub fit: Fit,
+    /// GPU used by every renderer; `None` = Windows default adapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<GpuSelection>,
 }
 
 impl Default for Settings {
@@ -56,6 +112,7 @@ impl Default for Settings {
             keep_agent_alive: true,
             spanning: false,
             fit: Fit::Cover,
+            gpu: None,
         }
     }
 }
@@ -161,6 +218,74 @@ mod tests {
         assert_eq!(back.fps_cap, FpsCap::Fps60);
         assert!(back.spanning);
         assert!(back.start_with_windows);
+    }
+
+    #[test]
+    fn settings_gpu_roundtrips_and_defaults_to_auto() {
+        let default: Settings = toml::from_str("").expect("empty toml uses defaults");
+        assert_eq!(default.gpu, None, "auto-selected GPU is the default");
+
+        let s = Settings {
+            gpu: Some(super::GpuSelection {
+                luid: 0x0000_0001_0000_0002,
+                name: "NVIDIA GeForce RTX 4070".into(),
+            }),
+            ..Default::default()
+        };
+        let text = toml::to_string(&s).expect("serialize gpu choice");
+        let back: Settings = toml::from_str(&text).expect("deserialize gpu choice");
+        assert_eq!(back.gpu, s.gpu);
+    }
+
+    #[test]
+    fn legacy_settings_without_gpu_field_use_auto() {
+        let mut json = serde_json::to_value(Settings::default()).expect("serialize");
+        json.as_object_mut().expect("object").remove("gpu");
+        let back: Settings = serde_json::from_value(json).expect("legacy settings");
+        assert_eq!(back.gpu, None);
+    }
+
+    #[test]
+    fn gpu_selection_resolves_luid_then_name_and_ignores_empty() {
+        let adapters = vec![
+            super::GpuAdapter {
+                luid: 11,
+                name: "Intel UHD Graphics".into(),
+                vendor_id: 0x8086,
+                dedicated_vram_bytes: 0,
+                software: false,
+            },
+            super::GpuAdapter {
+                luid: 22,
+                name: "NVIDIA GeForce RTX 4070".into(),
+                vendor_id: 0x10DE,
+                dedicated_vram_bytes: 12 * 1024 * 1024 * 1024,
+                software: false,
+            },
+        ];
+        let by_luid = super::GpuSelection {
+            luid: 22,
+            name: "stale name".into(),
+        };
+        assert_eq!(by_luid.resolve(&adapters).map(|a| a.luid), Some(22));
+
+        let by_name = super::GpuSelection {
+            luid: 999,
+            name: "nvidia geforce rtx 4070".into(),
+        };
+        assert_eq!(by_name.resolve(&adapters).map(|a| a.luid), Some(22));
+
+        let stale = super::GpuSelection {
+            luid: 999,
+            name: "No Longer Installed".into(),
+        };
+        assert!(stale.resolve(&adapters).is_none());
+        assert!(super::GpuSelection::default().resolve(&adapters).is_none());
+        let blank = super::GpuSelection {
+            luid: 0,
+            name: "  ".into(),
+        };
+        assert!(blank.is_empty());
     }
 
     #[test]

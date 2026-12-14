@@ -1,6 +1,7 @@
 //! Command line for `renderer.exe`.
 
 use bim_core::fit::Fit;
+use bim_core::types::GpuSelection;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -8,6 +9,8 @@ pub struct Args {
     pub file: PathBuf,
     pub fps_cap: u8,
     pub fit: Fit,
+    /// GPU to render on; `None` = Windows' default adapter.
+    pub gpu: Option<GpuSelection>,
     pub duration_secs: Option<u64>,
     pub pipe: Option<String>,
     pub muted: bool,
@@ -45,6 +48,7 @@ pub struct Args {
 
 pub const USAGE: &str = "renderer --file <video> [--fps 30|60] [--fit cover|contain|stretch|original] \
 [--duration <secs>] [--pipe <name>] [--rect x,y,w,h] [--pause-event <name>] [--muted|--no-muted|--unmute] [--no-pause-policy] \
+[--gpu-luid <u64>] [--gpu-name <adapter name>] \
 [--brightness -100..100] [--contrast -100..100] [--saturation -100..100] [--hue -100..100] [--gamma -100..100] [--speed 0.25..4] \
 [--pause-on-battery|--no-pause-on-battery] [--pause-on-fullscreen|--no-pause-on-fullscreen] \
 [--pause-on-lock|--no-pause-on-lock]";
@@ -62,6 +66,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut hue = 0i32;
     let mut gamma = 0i32;
     let mut speed = 1.0f64;
+    let mut gpu_luid = None;
+    let mut gpu_name = None;
     let mut rect = None;
     let mut pause_event = None;
     let mut respect_pause_policy = true;
@@ -113,6 +119,14 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--hue" => hue = value("--hue")?.parse().map_err(|_| "--hue must be an integer".to_string())?,
             "--gamma" => gamma = value("--gamma")?.parse().map_err(|_| "--gamma must be an integer".to_string())?,
             "--speed" => speed = value("--speed")?.parse().map_err(|_| "--speed must be a number".to_string())?,
+            "--gpu-luid" => {
+                gpu_luid = Some(
+                    value("--gpu-luid")?
+                        .parse()
+                        .map_err(|_| "--gpu-luid must be a 64-bit integer".to_string())?,
+                )
+            }
+            "--gpu-name" => gpu_name = Some(value("--gpu-name")?),
             "--no-pause-policy" => respect_pause_policy = false,
             "--pause-on-battery" => pause_on_battery = true,
             "--no-pause-on-battery" => pause_on_battery = false,
@@ -132,10 +146,19 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     }
 
     let file = file.ok_or_else(|| format!("--file is required. {USAGE}"))?;
+    let gpu = match (gpu_luid, gpu_name) {
+        (None, None) => None,
+        (luid, name) => Some(GpuSelection {
+            luid: luid.unwrap_or(0),
+            name: name.unwrap_or_default(),
+        }),
+    }
+    .filter(|gpu| !gpu.is_empty());
     Ok(Args {
         file,
         fps_cap,
         fit,
+        gpu,
         duration_secs,
         pipe,
         muted,
@@ -299,6 +322,32 @@ mod tests {
         let parsed = parse(args(&["--file", "a.mp4"])).expect("parse");
         assert_eq!(parsed.rect, None);
         assert_eq!(parsed.pause_event, None);
+        assert_eq!(parsed.gpu, None);
+    }
+
+    #[test]
+    fn parses_gpu_selection() {
+        let parsed = parse(args(&[
+            "--file",
+            "a.mp4",
+            "--gpu-luid",
+            "12345",
+            "--gpu-name",
+            "NVIDIA GeForce RTX 4070",
+        ]))
+        .expect("parse");
+        let gpu = parsed.gpu.expect("gpu selected");
+        assert_eq!(gpu.luid, 12345);
+        assert_eq!(gpu.name, "NVIDIA GeForce RTX 4070");
+
+        let name_only = parse(args(&["--file", "a.mp4", "--gpu-name", "Intel UHD Graphics"]))
+            .expect("parse");
+        assert_eq!(name_only.gpu.expect("name-only selection").luid, 0);
+
+        let blank = parse(args(&["--file", "a.mp4", "--gpu-name", "  "])).expect("parse");
+        assert_eq!(blank.gpu, None, "a blank GPU selection means auto");
+
+        assert!(parse(args(&["--file", "a.mp4", "--gpu-luid", "not-a-number"])).is_err());
     }
 }
 

@@ -8,7 +8,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 
 use bim_core::fit::Fit;
-use bim_core::types::VideoSettings;
+use bim_core::types::{GpuSelection, VideoSettings};
 use libloading::Library;
 use windows::Win32::Foundation::HWND;
 
@@ -48,11 +48,13 @@ pub enum PlayerEvent {
     Warning(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlayerConfig {
     pub fps_cap: u8,
     pub fit: Fit,
     pub video: VideoSettings,
+    /// GPU to present/decode on; `None` = mpv's default adapter.
+    pub gpu: Option<GpuSelection>,
 }
 
 impl Default for PlayerConfig {
@@ -61,8 +63,15 @@ impl Default for PlayerConfig {
             fps_cap: 30,
             fit: Fit::Cover,
             video: VideoSettings::default(),
+            gpu: None,
         }
     }
+}
+
+/// mpv option that pins D3D11 to one adapter (gpu-next / d3d11 only).
+pub fn gpu_mpv_option(gpu: &GpuSelection) -> Option<(&'static str, String)> {
+    let name = gpu.name.trim();
+    (!name.is_empty()).then(|| ("d3d11-adapter", name.to_string()))
 }
 
 struct Api {
@@ -191,6 +200,14 @@ impl Player {
         player.option("loop-file", "inf")?;
         player.option("vo", "gpu-next")?;
         player.option("gpu-api", "d3d11")?;
+        if let Some(gpu) = &cfg.gpu
+            && let Some((name, value)) = gpu_mpv_option(gpu)
+            && let Err(err) = player.option(name, &value)
+        {
+            // Adapter selection is best-effort: an mpv build without
+            // `d3d11-adapter` must still render on the default GPU.
+            crate::logger::log("warn", &format!("cannot select GPU ({value}): {err}"));
+        }
         player.option("hwdec", "d3d11va")?;
         player.option("video-sync", "audio")?;
         // Keep memory bounded. Muted videos (the default) skip audio entirely;
@@ -376,6 +393,24 @@ fn path_to_string(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gpu_selection_maps_to_d3d11_adapter_and_blank_means_auto() {
+        let gpu = bim_core::types::GpuSelection {
+            luid: 7,
+            name: "NVIDIA GeForce RTX 4070".into(),
+        };
+        assert_eq!(
+            super::gpu_mpv_option(&gpu),
+            Some(("d3d11-adapter", "NVIDIA GeForce RTX 4070".to_string()))
+        );
+        let blank = bim_core::types::GpuSelection {
+            luid: 7,
+            name: "   ".into(),
+        };
+        assert_eq!(super::gpu_mpv_option(&blank), None);
+        assert_eq!(super::PlayerConfig::default().gpu, None);
+    }
+
     #[test]
     fn library_candidates_include_install_resources_dir() {
         // Production MSI installs libmpv-2.dll under `<install>/resources/`,

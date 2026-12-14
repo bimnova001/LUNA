@@ -13,7 +13,7 @@ use crate::state::{AgentState, AppliedSpec, monitor_label};
 use bim_core::config_store::Assignment;
 use bim_core::library;
 use bim_core::monitor::MonitorKey;
-use bim_core::types::{VideoSettings, Wallpaper};
+use bim_core::types::{GpuAdapter, GpuSelection, VideoSettings, Wallpaper};
 use bim_ipc::{
     Event, MetricsSnapshot, MonitorDto, PROTOCOL_VERSION, RendererMetrics, RendererStateDto,
     RendererStatusDto, Request,
@@ -33,6 +33,7 @@ pub struct StartSpec {
     pub path: PathBuf,
     pub instance: String,
     pub video: VideoSettings,
+    pub gpu: Option<GpuSelection>,
 }
 
 #[derive(Debug)]
@@ -61,6 +62,8 @@ pub enum Command {
     /// Payload: `(wallpaper_id, file_exists)`.
     LibraryRescanned(Vec<(Uuid, bool)>),
     MonitorsChanged(Vec<MonitorDto>),
+    /// Main loop re-enumerated DXGI adapters (hot-plug / dock).
+    GpusChanged(Vec<GpuAdapter>),
     /// Result of the main loop's `Action::Import`.
     Imported {
         wallpapers: Vec<Wallpaper>,
@@ -167,6 +170,11 @@ fn apply_inner(state: &mut AgentState, command: Command) -> Vec<Action> {
             let mut actions = vec![Action::Broadcast(vec![Event::MonitorChanged(monitors)])];
             actions.extend(reconcile(state, None, Instant::now()));
             actions
+        }
+        Command::GpusChanged(gpus) => {
+            state.gpus = gpus;
+            // The selection itself did not change; only what the picker lists.
+            vec![Action::Broadcast(vec![Event::StateChanged(state.to_dto())])]
         }
         Command::Imported { wallpapers, errors } => handle_imported(state, wallpapers, errors),
         Command::Log(message) => vec![Action::Log(message)],
@@ -615,6 +623,7 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
             pause_on_minimized: s.pause_on_minimized,
             pause_on_screen_off: s.pause_on_screen_off,
             video: entry.video.sanitized(),
+            gpu: s.gpu.clone(),
         };
         let running = state.renderers.iter().any(|renderer| {
             renderer.monitor == label
@@ -655,6 +664,7 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
             path,
             instance,
             video: desired.video,
+            gpu: desired.gpu.clone(),
         });
         upsert_status(
             state,
@@ -790,7 +800,7 @@ mod tests {
         AppConfig, Assignment, SCHEMA_VERSION, SpanSettings,
     };
     use bim_core::monitor::MonitorKey;
-    use bim_core::types::{Settings, VideoSettings, Wallpaper};
+    use bim_core::types::{GpuSelection, Settings, VideoSettings, Wallpaper};
     use bim_ipc::{
         ClientKind, Event, MonitorDto, PROTOCOL_VERSION, RendererStateDto, RendererStatusDto,
         Request,
@@ -896,6 +906,7 @@ mod tests {
             pause_on_minimized: true,
             pause_on_screen_off: true,
             video: VideoSettings::default(),
+            gpu: None,
         };
         state.applied.insert("D1".to_string(), base.clone());
         state.applied.insert(
@@ -1354,6 +1365,37 @@ mod tests {
         );
 
         assert_eq!(started(&actions).map(|s| s.len()), Some(2));
+    }
+
+    #[test]
+    fn changing_gpu_restarts_every_renderer_with_the_new_selection() {
+        let mut state = state_two_monitors();
+        started_monitors(&mut state);
+        let gpu = GpuSelection {
+            luid: 0x0000_0001_0000_0002,
+            name: "NVIDIA GeForce RTX 4070".into(),
+        };
+
+        let actions = pipe(
+            Request::SetSettings {
+                settings: serde_json::json!({ "gpu": gpu }),
+            },
+            &mut state,
+        );
+
+        assert_eq!(state.config.settings.gpu, Some(gpu.clone()));
+        let specs = started(&actions).expect("a GPU change restarts renderers");
+        assert_eq!(specs.len(), 2);
+        assert!(specs.iter().all(|spec| spec.gpu == Some(gpu.clone())));
+
+        // Re-applying the same choice is a no-op.
+        let actions = pipe(
+            Request::SetSettings {
+                settings: serde_json::json!({ "gpu": state.config.settings.gpu }),
+            },
+            &mut state,
+        );
+        assert!(started(&actions).is_none());
     }
 
     #[test]

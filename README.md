@@ -54,6 +54,10 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
   screens (**spanning**, opt-in, off by default). Stable monitor identity from EDID; duplicate
   identical panels are told apart by Windows display name. Monitor hot-plug and Explorer restarts
   recover automatically with no duplicate windows.
+- **Choose the render GPU.** Pick which physical GPU renders wallpapers (**Settings → Render
+  GPU**; automatic/system default stays the default). The agent lists DXGI adapters, the renderer
+  pins libmpv's `d3d11-adapter` and creates its D3D11 metrics/presenter device on the same adapter,
+  and a driver update or unplugged dock falls back to the default GPU instead of a black desktop.
 - **Per-video adjustments.** Every wallpaper has independent **muted**, **brightness**, **contrast**,
   **saturation**, **hue**, **gamma**, **speed** (`-100..=100`, speed `0.25..=4.0`, muted + neutral +
   `1.0` defaults; reset; persisted). Search the library by **title or path** (case-insensitive).

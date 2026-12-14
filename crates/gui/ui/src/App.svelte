@@ -21,6 +21,19 @@
   let shownLibrary = $derived(filterWallpapers(library as any[], wallpaperQuery));
   let monitors = $derived($agentState?.monitors ?? []);
   let renderers = $derived($agentState?.renderers ?? []);
+  let gpus = $derived<any[]>(($agentState as any)?.gpus ?? []);
+  let savedGpu = $derived<{ luid?: number; name?: string } | null>((($agentState?.settings as any)?.gpu ?? null));
+  let savedGpuId = $derived<string>(savedGpuOf(savedGpu));
+  // LUID survives identical adapter names (e.g. two of the same card).
+  function gpuId(g: any): string { return `luid:${g?.luid ?? 0}`; }
+  function savedGpuOf(g: { luid?: number; name?: string } | null): string {
+    if (!g) return "";
+    return g.luid ? `luid:${g.luid}` : g.name ? `name:${g.name}` : "";
+  }
+  function savedGpuInstalled(): boolean {
+    return !!savedGpu && gpus.some((g: any) =>
+      (savedGpu?.luid && g?.luid === savedGpu.luid) || (!!savedGpu?.name && g?.name === savedGpu.name));
+  }
   let assignments = $derived($agentState?.assignments ?? []);
   let spanningWallpaper = $derived($agentState?.spanning?.wallpaper ?? null);
   let spanning = $derived(!!($agentState?.settings as any)?.spanning);
@@ -110,6 +123,17 @@
   }
   async function setLanguage(l: Lang) { await setSetting("language", l); }
 
+  function gpuLabel(g: any): string {
+    const mb = Math.round(Number(g?.dedicated_vram_bytes ?? 0) / 1048576);
+    const vram = mb > 0 ? ` · ${mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB"}` : "";
+    return `${g?.name ?? "?"}${vram}`;
+  }
+  async function setGpu(id: string) {
+    const gpu = gpus.find((g: any) => gpuId(g) === id)
+      ?? gpus.find((g: any) => `name:${g?.name}` === id);
+    await setSetting("gpu", gpu ? { luid: gpu.luid, name: gpu.name } : null);
+  }
+
   // ---- GUI theme (approach A): CSS-var + data-theme + custom + transparent ----
   let theme = $state<ThemeState>(loadTheme());
   function applyAndSaveTheme() { applyTheme(theme); saveTheme(theme); }
@@ -132,6 +156,7 @@
     keep_agent_alive: true,
     spanning: false,
     fit: "cover",
+    gpu: null,
   };
   async function resetSettings() {
     await request({ SetSettings: { settings: DEFAULT_SETTINGS } });
@@ -368,6 +393,18 @@
             <option value="stretch">{t(lang, "settings.fit_stretch")}</option><option value="original">{t(lang, "settings.fit_original")}</option>
           </select>
         </label>
+        <label class="field">{t(lang, "settings.gpu")}
+          <select value={savedGpuId} onchange={(e) => setGpu((e.target as HTMLSelectElement).value)}>
+            <option value="">{t(lang, "settings.gpu_auto")}</option>
+            {#each gpus as g}<option value={gpuId(g)}>{gpuLabel(g)}</option>{/each}
+            {#if savedGpu && !savedGpuInstalled()}
+              <option value={savedGpuOf(savedGpu)} disabled>
+                {savedGpu.name ?? savedGpu.luid} ({t(lang, "settings.gpu_missing")})
+              </option>
+            {/if}
+          </select>
+        </label>
+        <p class="small">{t(lang, "settings.gpu_hint")}</p>
 
         <fieldset class="checks theme">
           <legend>{t(lang, "settings.theme")}</legend>

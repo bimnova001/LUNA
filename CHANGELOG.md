@@ -10,6 +10,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - (nothing yet)
 
+## [0.1.4] - 2026-12-14
+
+### Added
+- **GPU selection.** Settings → Render GPU (Thai + English; automatic/system default stays the
+  default) picks the DXGI adapter used for wallpapers. `bim_win::gpu` enumerates adapters; the agent
+  exposes them as additive `AgentStateDto.gpus` (`PROTOCOL_VERSION` stays `3`); the renderer takes
+  `--gpu-luid/--gpu-name`, pins libmpv `d3d11-adapter`, creates its D3D11 metrics/presenter device on
+  the chosen adapter, and falls back to the default GPU when the saved adapter is gone. A change
+  restarts only the affected renderers; the picker refreshes every 30 s (dock/hot-plug).
+
+### Changed
+- **Version → 0.1.4.** workspace `Cargo.toml`, `Cargo.lock`, `crates/gui/tauri.conf.json`,
+  `crates/gui/tauri.production.json`, `package.json` + lock, WiX `main.wxs`,
+  `CONTRIBUTING`/`readme-th` version notes; additive `AgentStateDto.gpus` + renderer
+  `--gpu-luid/--gpu-name`.
+
 ## [0.1.3] - 2026-12-07
 
 ### Added
@@ -68,7 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known / not verified at 0.1.0
 - LGPL linkage not auto-verified; verify install on clean machine; transparent/etc later; (see 0.1.2 + `review/`).
 
-[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/bimnova001/LUNA/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/bimnova001/LUNA/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/bimnova001/LUNA/compare/v0.1.0...v0.1.2
 [0.1.0]: https://github.com/bimnova001/LUNA/releases/tag/v0.1.0

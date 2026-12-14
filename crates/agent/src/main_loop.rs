@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_secs(1);
 const MONITOR_POLL: Duration = Duration::from_secs(5);
+const GPU_POLL: Duration = Duration::from_secs(30);
 const LOOP_SLEEP: Duration = Duration::from_millis(50);
 
 pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
@@ -32,10 +33,11 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
         return single_instance::SECOND_INSTANCE_EXIT_CODE;
     };
 
-    let (state, warning) = AgentState::load(&cfg_dir);
+    let (mut state, warning) = AgentState::load(&cfg_dir);
     if let Some(warning) = warning {
         log(&log_path, &warning);
     }
+    state.gpus = bim_win::gpu::enumerate();
 
     // Keep the Run entry in sync with the saved setting, unless running with a
     // portable/explicit config dir (tests, throwaway profiles).
@@ -96,6 +98,7 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
 
     let mut last_tick = Instant::now();
     let mut last_monitor_poll = Instant::now();
+    let mut last_gpu_poll = Instant::now();
 
     loop {
         while let Ok(command) = rx.try_recv() {
@@ -155,6 +158,14 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
             let monitors = snapshot_monitors();
             if monitors != runtime.state.monitors {
                 let _ = tx.send(Command::MonitorsChanged(monitors));
+            }
+        }
+
+        if last_gpu_poll.elapsed() >= GPU_POLL {
+            last_gpu_poll = Instant::now();
+            let gpus = bim_win::gpu::enumerate();
+            if gpus != runtime.state.gpus {
+                let _ = tx.send(Command::GpusChanged(gpus));
             }
         }
 
@@ -526,6 +537,14 @@ fn renderer_args(state: &AgentState, spec: &StartSpec) -> Vec<String> {
         "--gamma".to_string(), video.gamma.to_string(),
         "--speed".to_string(), format!("{:.6}", video.speed),
     ]);
+    if let Some(gpu) = &spec.gpu {
+        args.extend([
+            "--gpu-luid".to_string(),
+            gpu.luid.to_string(),
+            "--gpu-name".to_string(),
+            gpu.name.clone(),
+        ]);
+    }
     args
 }
 
@@ -588,6 +607,63 @@ fn log(path: &Path, message: &str) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     bim_core::logfile::append(path, &format!("{stamp} {message}"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::renderer_args;
+    use crate::command::StartSpec;
+    use crate::desired::Rect;
+    use crate::state::AgentState;
+    use bim_core::monitor::MonitorKey;
+    use bim_core::types::{GpuSelection, VideoSettings};
+    use std::path::PathBuf;
+
+    fn spec(gpu: Option<GpuSelection>) -> StartSpec {
+        StartSpec {
+            monitor: MonitorKey {
+                edid: None,
+                device_id: None,
+                device_name: r"\\.\DISPLAY1".into(),
+                adapter_luid: 0,
+            },
+            rect: Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1080,
+            },
+            path: PathBuf::from(r"C:\v\a.mp4"),
+            instance: "test".into(),
+            video: VideoSettings::default(),
+            gpu,
+        }
+    }
+
+    fn pair(args: &[String], flag: &str) -> Option<String> {
+        args.windows(2)
+            .find(|window| window[0] == flag)
+            .map(|window| window[1].clone())
+    }
+
+    #[test]
+    fn renderer_args_include_the_selected_gpu_and_omit_it_for_auto() {
+        let state = AgentState::default();
+        let auto = renderer_args(&state, &spec(None));
+        assert!(!auto.iter().any(|arg| arg == "--gpu-luid"));
+        assert!(!auto.iter().any(|arg| arg == "--gpu-name"));
+
+        let gpu = GpuSelection {
+            luid: 0x0000_0001_0000_0002,
+            name: "NVIDIA GeForce RTX 4070".into(),
+        };
+        let selected = renderer_args(&state, &spec(Some(gpu)));
+        assert_eq!(pair(&selected, "--gpu-luid").as_deref(), Some("4294967298"));
+        assert_eq!(
+            pair(&selected, "--gpu-name").as_deref(),
+            Some("NVIDIA GeForce RTX 4070")
+        );
+    }
 }
 
 

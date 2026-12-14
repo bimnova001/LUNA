@@ -12,6 +12,7 @@ export type AgentState = {
   spanning: { wallpaper: string | null };
   renderers: Array<Record<string, unknown>>;
   monitors: Array<Record<string, unknown>>;
+  gpus: Array<Record<string, unknown>>;
   paused: boolean;
 };
 

@@ -1,11 +1,7 @@
 //! D3D11 presentation for the wallpaper window background + VRAM accounting.
 
-use windows::Win32::Foundation::{E_POINTER, HMODULE, HWND};
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
-    ID3D11DeviceContext,
-};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
 use windows::core::Interface;
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
@@ -28,6 +24,8 @@ pub struct GpuPresenter {
     hwnd: HWND,
     width: u32,
     height: u32,
+    /// Chosen adapter; `None` = Windows' default GPU.
+    luid: Option<u64>,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     swapchain: Option<IDXGISwapChain1>,
@@ -43,26 +41,14 @@ struct DeviceBundle {
     adapter: IDXGIAdapter3,
 }
 
-fn create_device(hwnd: HWND, width: u32, height: u32) -> windows::core::Result<DeviceBundle> {
+fn create_device(
+    hwnd: HWND,
+    width: u32,
+    height: u32,
+    luid: Option<u64>,
+) -> windows::core::Result<DeviceBundle> {
     unsafe {
-        let mut device: Option<ID3D11Device> = None;
-        let mut context: Option<ID3D11DeviceContext> = None;
-        let mut feature_level = D3D_FEATURE_LEVEL_11_0;
-
-        D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
-            HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-            Some(&[D3D_FEATURE_LEVEL_11_0]),
-            D3D11_SDK_VERSION,
-            Some(&mut device),
-            Some(&mut feature_level),
-            Some(&mut context),
-        )?;
-
-        let device = device.ok_or_else(|| windows::core::Error::from_hresult(E_POINTER))?;
-        let context = context.ok_or_else(|| windows::core::Error::from_hresult(E_POINTER))?;
+        let (device, context) = bim_win::gpu::create_device_for(luid)?;
 
         let factory: windows::Win32::Graphics::Dxgi::IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
         let desc = DXGI_SWAP_CHAIN_DESC1 {
@@ -97,11 +83,22 @@ fn create_device(hwnd: HWND, width: u32, height: u32) -> windows::core::Result<D
 
 impl GpuPresenter {
     pub fn new(hwnd: HWND, width: u32, height: u32) -> windows::core::Result<Self> {
-        let bundle = create_device(hwnd, width, height)?;
+        Self::on_adapter(hwnd, width, height, None)
+    }
+
+    /// Create the presenter on the adapter with `luid` (`None` = default GPU).
+    pub fn on_adapter(
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+        luid: Option<u64>,
+    ) -> windows::core::Result<Self> {
+        let bundle = create_device(hwnd, width, height, luid)?;
         Ok(Self {
             hwnd,
             width,
             height,
+            luid,
             device: bundle.device,
             context: bundle.context,
             swapchain: Some(bundle.swapchain),
@@ -133,7 +130,8 @@ impl GpuPresenter {
     pub fn reset(&mut self) -> windows::core::Result<()> {
         // DXGI allows only one flip-model swapchain per HWND: release the old one first.
         self.swapchain = None;
-        let bundle = create_device(self.hwnd, self.width, self.height)?;
+        let bundle = create_device(self.hwnd, self.width, self.height, self.luid)?;
+        self.device = bundle.device;
         self.context = bundle.context;
         self.swapchain = Some(bundle.swapchain);
         self.adapter = bundle.adapter;

@@ -2,7 +2,7 @@
 
 use bim_core::config_store::{AppConfig, ConfigStore, LoadOutcome};
 use bim_core::monitor::MonitorKey;
-use bim_core::types::{FpsCap, VideoSettings};
+use bim_core::types::{FpsCap, GpuAdapter, GpuSelection, VideoSettings};
 use bim_core::Fit;
 use bim_ipc::{AgentStateDto, MetricsSnapshot, MonitorDto, RendererStatusDto};
 use std::collections::HashMap;
@@ -28,11 +28,15 @@ pub struct AppliedSpec {
     pub pause_on_screen_off: bool,
     /// Per-wallpaper renderer adjustments.
     pub video: VideoSettings,
+    /// GPU the renderer was started on; a change restarts it.
+    pub gpu: Option<GpuSelection>,
 }
 
 pub struct AgentState {
     pub config: AppConfig,
     pub monitors: Vec<MonitorDto>,
+    /// Adapters available on this machine, refreshed by the main loop.
+    pub gpus: Vec<GpuAdapter>,
     pub renderers: Vec<RendererStatusDto>,
     pub metrics: HashMap<String, MetricsSnapshot>,
     /// The spec each running renderer was launched with, keyed by label.
@@ -58,6 +62,7 @@ impl AgentState {
         Self {
             config,
             monitors: Vec::new(),
+            gpus: Vec::new(),
             renderers: Vec::new(),
             metrics: HashMap::new(),
             applied: HashMap::new(),
@@ -93,6 +98,7 @@ impl AgentState {
             spanning: self.config.spanning.clone(),
             renderers: self.renderers.clone(),
             monitors: self.monitors.clone(),
+            gpus: self.gpus.clone(),
             paused: self.paused,
         }
     }

@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use bim_core::monitor::MonitorKey;
-use bim_core::types::VideoSettings;
+use bim_core::types::{GpuSelection, VideoSettings};
 use bim_ipc::{Event, MetricsSnapshot, PipeConn, PipeServer, encode, write_frame};
 
 use crate::cli::Args;
@@ -85,9 +85,26 @@ pub fn run(args: Args) -> i32 {
         log("warn", "attached in degraded mode; will keep retrying");
     }
 
+    // Resolve the saved GPU against the adapters present now. A stale choice
+    // (driver update, laptop dock removed) falls back to Windows' default GPU
+    // instead of leaving a black desktop.
+    let resolved_gpu = args.gpu.as_ref().and_then(bim_win::gpu::resolve);
+    if let Some(gpu) = &resolved_gpu {
+        log("info", &format!("gpu={} luid={}", gpu.name, gpu.luid));
+    } else if args.gpu.is_some() {
+        log("warn", "selected GPU is unavailable; using the default adapter");
+    }
+    // Only hand mpv a name that exists right now; a stale name would make the
+    // d3d11 context fail instead of falling back to the default adapter.
+    let player_gpu = resolved_gpu.as_ref().map(|gpu| GpuSelection {
+        luid: gpu.luid,
+        name: gpu.name.clone(),
+    });
+
     let player_config = PlayerConfig {
         fps_cap: args.fps_cap,
         fit: args.fit,
+        gpu: player_gpu,
         video: VideoSettings {
             muted: args.muted,
             brightness: args.brightness,
@@ -117,7 +134,7 @@ pub fn run(args: Args) -> i32 {
     };
     let mut conn: Option<PipeConn> = None;
 
-    let vram = VramMeter::new();
+    let vram = VramMeter::on_adapter(resolved_gpu.as_ref().map(|gpu| gpu.luid));
     if vram.is_none() {
         log("warn", "VRAM meter unavailable; metrics will report 0");
     }

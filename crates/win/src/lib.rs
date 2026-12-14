@@ -2,4 +2,5 @@
 
 pub mod dialogs;
 pub mod dpi;
+pub mod gpu;
 pub mod monitors;

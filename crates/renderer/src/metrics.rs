@@ -1,9 +1,6 @@
 //! Process metrics for the memory-budget gate.
 
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
-};
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Graphics::Dxgi::{
     DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
     DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIDevice,
@@ -33,23 +30,13 @@ pub struct VramMeter {
 
 impl VramMeter {
     pub fn new() -> Option<Self> {
+        Self::on_adapter(None)
+    }
+
+    /// Measure the adapter with `luid` (`None` = Windows' default GPU).
+    pub fn on_adapter(luid: Option<u64>) -> Option<Self> {
         unsafe {
-            let mut device: Option<ID3D11Device> = None;
-            let mut context: Option<windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext> = None;
-            let mut level = D3D_FEATURE_LEVEL_11_0;
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                windows::Win32::Foundation::HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                Some(&[D3D_FEATURE_LEVEL_11_0]),
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                Some(&mut level),
-                Some(&mut context),
-            )
-            .ok()?;
-            let device = device?;
+            let (device, _context) = bim_win::gpu::create_device_for(luid).ok()?;
             let dxgi: IDXGIDevice = device.cast().ok()?;
             let adapter: IDXGIAdapter3 = dxgi.GetAdapter().ok()?.cast().ok()?;
             Some(Self {
