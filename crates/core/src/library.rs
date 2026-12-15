@@ -103,19 +103,34 @@ pub enum ImportError {
     Duplicate,
 }
 
-/// Locate ffmpeg/ffprobe: `PATH` first, then the conventional install folder.
+/// Locate ffmpeg/ffprobe: `PATH` first, then `BIM_FFMPEG_DIR`, the folder of
+/// the running executable and its `resources` subfolder (where the installer
+/// puts them), then the conventional install folder.
 pub fn discover_tools() -> FfmpegTools {
     const FALLBACK_DIR: &str = r"C:\ffmpeg\bin";
-    let lookup = |exe: &str| {
-        find_on_path(exe).or_else(|| {
-            let candidate = Path::new(FALLBACK_DIR).join(exe);
-            candidate.is_file().then_some(candidate)
-        })
-    };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("BIM_FFMPEG_DIR") {
+        dirs.push(PathBuf::from(dir));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        dirs.push(parent.to_path_buf());
+        dirs.push(parent.join("resources"));
+    }
+    dirs.push(PathBuf::from(FALLBACK_DIR));
+    let lookup = |exe: &str| find_on_path(exe).or_else(|| first_existing(&dirs, exe));
     FfmpegTools {
         ffmpeg: lookup("ffmpeg.exe"),
         ffprobe: lookup("ffprobe.exe"),
     }
+}
+
+/// First `dir/exe` that exists.
+fn first_existing(dirs: &[PathBuf], exe: &str) -> Option<PathBuf> {
+    dirs.iter()
+        .map(|dir| dir.join(exe))
+        .find(|candidate| candidate.is_file())
 }
 
 fn find_on_path(exe: &str) -> Option<PathBuf> {
@@ -187,6 +202,32 @@ pub fn import(path: &Path, thumbs_dir: &Path, tools: &FfmpegTools) -> Result<Wal
     })
 }
 
+/// True when this entry still shows the video file instead of a thumbnail.
+/// Imports made without ffmpeg store the video path as `thumb` (`import`), so a
+/// late ffmpeg install leaves a broken picture in the GUI until it is rebuilt.
+pub fn needs_thumb(wallpaper: &Wallpaper) -> bool {
+    wallpaper.thumb == wallpaper.path || !wallpaper.thumb.is_file()
+}
+
+/// Rebuild the thumbnail and duration of an existing entry. Returns what could
+/// be produced; either part is `None` when the matching tool is unavailable.
+pub fn refresh_media(
+    tools: &FfmpegTools,
+    id: Uuid,
+    path: &Path,
+    thumbs_dir: &Path,
+) -> (Option<PathBuf>, Option<u64>) {
+    let thumb = tools.ffmpeg.as_deref().and_then(|ffmpeg| {
+        let target = thumbs_dir.join(format!("{id}.jpg"));
+        write_thumbnail(ffmpeg, path, thumbs_dir, &target).then_some(target)
+    });
+    let duration_ms = tools
+        .ffprobe
+        .as_deref()
+        .and_then(|probe| probe_duration_ms(probe, path));
+    (thumb, duration_ms)
+}
+
 fn write_thumbnail(ffmpeg: &Path, video: &Path, dir: &Path, target: &Path) -> bool {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -232,11 +273,10 @@ fn probe_duration_ms(ffprobe: &Path, video: &Path) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bump_crash, crash_count, insert, mark_missing, remove};
+    use super::{bump_crash, crash_count, insert, mark_missing, needs_thumb, remove};
     use crate::types::Wallpaper;
     use std::path::PathBuf;
     use uuid::Uuid;
-
     fn wallpaper_fixture(hash: &str) -> Wallpaper {
         Wallpaper {
             id: Uuid::new_v4(),
@@ -318,5 +358,42 @@ mod tests {
         assert!(bump_crash(&mut lib, Uuid::nil(), 3), "third crash blacklists");
         assert!(lib[0].blacklisted);
         assert_eq!(crash_count(&lib), 3);
+    }
+
+    #[test]
+    fn a_thumbnail_is_rebuilt_when_it_is_still_the_video_or_gone() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut w = wallpaper_fixture("t");
+        w.path = dir.path().join("clip.mp4");
+        w.thumb = w.path.clone();
+        assert!(
+            needs_thumb(&w),
+            "the video path is the no-thumbnail sentinel"
+        );
+
+        w.thumb = dir.path().join("gone.jpg");
+        assert!(needs_thumb(&w), "a deleted thumbnail is rebuilt");
+
+        let real = dir.path().join("real.jpg");
+        std::fs::write(&real, b"jpeg").unwrap();
+        w.thumb = real;
+        assert!(!needs_thumb(&w));
+    }
+
+    #[test]
+    fn tools_are_found_in_the_installer_resources_folder() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let resources = dir.path().join("resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        let ffmpeg = resources.join("ffmpeg.exe");
+        std::fs::write(&ffmpeg, b"x").unwrap();
+
+        let dirs = vec![dir.path().to_path_buf(), resources.clone()];
+        assert_eq!(
+            super::first_existing(&dirs, "ffmpeg.exe"),
+            Some(ffmpeg),
+            "next to the exe or under resources/"
+        );
+        assert_eq!(super::first_existing(&dirs, "ffprobe.exe"), None);
     }
 }

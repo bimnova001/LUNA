@@ -10,6 +10,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - (nothing yet)
 
+## [0.1.7] - 2026-12-15
+
+### Added
+- **Downscale cache (on by default).** Large wallpapers are transcoded once with ffmpeg to a copy
+  sized for the monitor (`%LOCALAPPDATA%\BIMWallpaper\cache`) and the renderer plays that file. Cover
+  fills the screen and crops, contain keeps the source aspect ratio, stretch fills it exactly, and
+  `original` is never copied. The copy is made in the background the first time a wallpaper is shown;
+  when it is ready the wallpaper reloads itself automatically. On this machine a 4K 30 fps wallpaper
+  on a 2560x1600 screen dropped from 542 to **319 MB** private working set, VRAM from 433 to
+  **259 MB**, and GPU engine time from ~25% to ~15%. Copies are keyed by source path, size,
+  modification time, fit mode and screen size, so changing any of them simply builds a new copy.
+  Videos longer than 20 minutes, or whose duration cannot be read, are skipped, and
+  `Settings → downscale cache` turns the feature off and deletes every copy.
+
+### Changed
+- **Version → 0.1.7.** workspace `Cargo.toml`, `Cargo.lock`, `crates/gui/tauri.conf.json`,
+  `crates/gui/tauri.production.json`, `package.json` + lock, `CONTRIBUTING`/`readme-th` version notes.
+  `PROTOCOL_VERSION` stays `3`; the IPC schema only gained an optional setting.
+
+### Fixed
+- **Thumbnails and durations were missing on every normal install.** Imports made while ffmpeg could
+  not be found stored the video path as the thumbnail and no duration, so the wallpaper grid showed a
+  broken picture and `—` for the length. The agent now rebuilds both once at startup, off the main
+  loop, and the GUI shows a neutral placeholder instead of a broken image while it waits.
+- **Bundled ffmpeg/ffprobe were never found.** `discover_tools()` only searched `PATH` and
+  `C:\ffmpeg\bin`, so thumbnails, duration and the new cache would stay unavailable on a normal
+  install even though the installer ships `resources/ffmpeg.exe`. It now also looks in
+  `BIM_FFMPEG_DIR`, next to `agent.exe`, and in `resources/`.
+
 ## [0.1.6] - 2026-12-15
 
 ### Changed
@@ -120,7 +149,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known / not verified at 0.1.0
 - LGPL linkage not auto-verified; verify install on clean machine; transparent/etc later; (see 0.1.2 + `review/`).
 
-[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/bimnova001/LUNA/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/bimnova001/LUNA/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/bimnova001/LUNA/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/bimnova001/LUNA/compare/v0.1.3...v0.1.4

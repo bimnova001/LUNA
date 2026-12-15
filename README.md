@@ -67,6 +67,11 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
   bilinear down, no linear-light/correct downscaling, deband, or dither). On a 4K video at
   2560x1600 this cut renderer memory by ~23% and GPU engine time by ~55% with no visible change;
   hardware decoding (`d3d11va`) is verified and logged.
+- **Downscale cache.** A 4K wallpaper is transcoded once to a copy sized for the screen and played
+  from that (private working set 542 → 319 MB, VRAM 433 → 259 MB on the same 4K test). It is built in
+  the background and reloads automatically; the setting is on by default and can be turned off.
+- **Thumbnails and lengths.** The bundled ffmpeg makes a frame thumbnail and reads the duration at
+  import, and repairs entries imported before it was found.
 - **Per-video adjustments.** Every wallpaper has independent **muted**, **brightness**, **contrast**,
   **saturation**, **hue**, **gamma**, **speed** (`-100..=100`, speed `0.25..=4.0`, muted + neutral +
   `1.0` defaults; reset; persisted). Search the library by **title or path** (case-insensitive).
@@ -106,7 +111,8 @@ Wallpapers are managed over IPC; `gui.exe` (LUNA, Tauri 2) ships in Phase 3.
 Requirements: **Windows 10 1903+ / Windows 11 (x86_64)**, `libmpv-2.dll` beside the executables
 (shipped build **must** vendor an **LGPLv2.1+** build; `pwsh tools/fetch-mpv.ps1 -Lgpl` uses a documented
 LGPL source + best-effort marker scan, **not** proof of no-GPL linkage; the default dev fetch grabs a GPL
-build — **do not** publish binaries with it), `ffmpeg`/`ffprobe` for import-time thumbnailing (optional; falls back cleanly),
+build — **do not** publish binaries with it), `ffmpeg`/`ffprobe` for thumbnails, durations and the downscale
+cache (found on `PATH`, via `BIM_FFMPEG_DIR`, next to `agent.exe`, or in `resources/`; optional, falls back cleanly),
 WebView2 (Evergreen) for the GUI.
 
 ## Build

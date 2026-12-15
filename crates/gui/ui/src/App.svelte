@@ -161,6 +161,7 @@
     spanning: false,
     fit: "cover",
     gpu: null,
+    downscale_cache: true,
   };
   async function resetSettings() {
     await request({ SetSettings: { settings: DEFAULT_SETTINGS } });
@@ -176,6 +177,9 @@
   async function thumbSrc(w: any): Promise<string> {
     const p = w?.thumb;
     if (!p || typeof p !== "string") return "";
+    // Entry imported before ffmpeg was found: `thumb` is the video itself.
+    // A non-image would render as a broken icon, so show the placeholder.
+    if (!/\.(jpe?g|png|webp|bmp|gif)$/i.test(p)) return "";
     // Prefer reading the thumb ourselves (no asset-protocol dependency);
     // fall back to Tauri's asset protocol, then empty.
     try { return await invoke<string>("read_thumb", { path: p }); }
@@ -446,6 +450,7 @@
             ["start_with_windows", "settings.start_with_windows"],
             ["keep_agent_alive", "settings.keep_agent_alive"],
             ["spanning", "settings.spanning"],
+            ["downscale_cache", "settings.downscale_cache"],
           ] as [k, label]}
             <label class="row check">
               <input type="checkbox" checked={!!(($agentState?.settings as any)?.[k])} onchange={(e) => setSetting(k, (e.target as HTMLInputElement).checked)} />
@@ -453,6 +458,7 @@
             </label>
           {/each}
         </fieldset>
+        <p class="small">{t(lang, "settings.downscale_cache_hint")}</p>
       </div>
 
     {:else if tab === "status"}

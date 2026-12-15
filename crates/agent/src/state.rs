@@ -30,6 +30,8 @@ pub struct AppliedSpec {
     pub video: VideoSettings,
     /// GPU the renderer was started on; a change restarts it.
     pub gpu: Option<GpuSelection>,
+    /// Downscale-cache preference the renderer was started with.
+    pub downscale_cache: bool,
 }
 
 pub struct AgentState {
@@ -49,6 +51,8 @@ pub struct AgentState {
     pub retry_at: HashMap<String, Instant>,
     /// Where ffmpeg thumbnails are written.
     pub thumbs_dir: PathBuf,
+    /// Where screen-sized wallpaper copies are written.
+    pub cache_dir: PathBuf,
 }
 
 impl Default for AgentState {
@@ -71,6 +75,7 @@ impl AgentState {
             policies: HashMap::new(),
             retry_at: HashMap::new(),
             thumbs_dir: default_thumbs_dir(),
+            cache_dir: default_cache_dir(),
         }
     }
 
@@ -114,4 +119,14 @@ fn default_thumbs_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     base.join("BIMWallpaper").join("thumbs")
+}
+
+fn default_cache_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("BIM_CACHE_DIR") {
+        return PathBuf::from(dir);
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("BIMWallpaper").join("cache")
 }

@@ -36,6 +36,14 @@ pub struct StartSpec {
     pub gpu: Option<GpuSelection>,
 }
 
+/// One library entry whose thumbnail or duration had to be rebuilt.
+#[derive(Debug, Clone)]
+pub struct MediaRepair {
+    pub id: Uuid,
+    pub thumb: Option<PathBuf>,
+    pub duration_ms: Option<u64>,
+}
+
 #[derive(Debug)]
 pub enum Command {
     FromPipe {
@@ -69,6 +77,18 @@ pub enum Command {
         wallpapers: Vec<Wallpaper>,
         errors: Vec<String>,
     },
+    /// The main loop finished a background downscale-cache transcode.
+    CacheDone {
+        /// Original wallpaper file the cache was made for.
+        source: PathBuf,
+        /// Cached file (used in logs).
+        target: PathBuf,
+        ok: bool,
+        /// ffmpeg error tail; empty on success.
+        detail: String,
+    },
+    /// The main loop rebuilt thumbnails/durations for existing entries.
+    MediaRepaired(MediaRepair),
     /// Internal note from the I/O layer (renderer error, import failure...).
     Log(String),
     /// A persistent client asks for pushed events (protocol 3).
@@ -101,6 +121,10 @@ pub enum Action {
         tail_lines: u32,
         reply: Sender<Event>,
     },
+    /// Delete screen-sized copies (setting turned off / wallpaper removed).
+    ClearCache,
+    /// Delete copies whose source is no longer in the library.
+    PruneCache,
     Log(String),
     Exit,
 }
@@ -177,6 +201,13 @@ fn apply_inner(state: &mut AgentState, command: Command) -> Vec<Action> {
             vec![Action::Broadcast(vec![Event::StateChanged(state.to_dto())])]
         }
         Command::Imported { wallpapers, errors } => handle_imported(state, wallpapers, errors),
+        Command::CacheDone {
+            source,
+            target,
+            ok,
+            detail,
+        } => handle_cache_done(state, source, target, ok, detail),
+        Command::MediaRepaired(item) => handle_media_repaired(state, item),
         Command::Log(message) => vec![Action::Log(message)],
         Command::Subscribe { .. } => Vec::new(),
         Command::TraySetSpanning(enabled) => {
@@ -244,7 +275,9 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
             if state.config.spanning.wallpaper == Some(id) {
                 state.config.spanning.wallpaper = None;
             }
-            changed(state, reply)
+            let mut actions = changed(state, reply);
+            actions.push(Action::PruneCache);
+            actions
         }
         Request::Assign { monitor, wallpaper } => {
             let ambiguous = is_ambiguous_edid(&state.monitors, &monitor);
@@ -282,10 +315,16 @@ fn handle_request(state: &mut AgentState, request: Request, reply: Sender<Event>
             let current =
                 serde_json::to_value(&state.config.settings).unwrap_or(serde_json::Value::Null);
             let merged = merge_json(current, &settings);
+            let cache_was_on = state.config.settings.downscale_cache;
             if let Ok(new_settings) = serde_json::from_value::<bim_core::types::Settings>(merged) {
                 state.config.settings = new_settings;
             }
-            changed(state, reply)
+            let mut actions = changed(state, reply);
+            if cache_was_on && !state.config.settings.downscale_cache {
+                // Run after the restart so no renderer holds the file open.
+                actions.push(Action::ClearCache);
+            }
+            actions
         }
         Request::Pause => {
             let mut actions = set_paused(state, true);
@@ -427,6 +466,101 @@ fn handle_imported(
     }
     actions.push(Action::Persist);
     actions.push(Action::Broadcast(vec![Event::StateChanged(state.to_dto())]));
+    actions
+}
+
+/// A screen-sized copy finished generating. If the wallpaper is on screen,
+/// restart that renderer so it starts using the smaller file; memory drops
+/// without waiting for the next wallpaper change.
+fn handle_media_repaired(state: &mut AgentState, item: MediaRepair) -> Vec<Action> {
+    let Some(entry) = state
+        .config
+        .library
+        .iter_mut()
+        .find(|wallpaper| wallpaper.id == item.id)
+    else {
+        return Vec::new();
+    };
+    let mut changed = false;
+    if let Some(thumb) = item.thumb {
+        entry.thumb = thumb;
+        changed = true;
+    }
+    if let Some(duration_ms) = item.duration_ms {
+        entry.duration_ms = Some(duration_ms);
+        changed = true;
+    }
+    if !changed {
+        return Vec::new();
+    }
+    vec![
+        Action::Persist,
+        Action::Broadcast(vec![Event::StateChanged(state.to_dto())]),
+    ]
+}
+
+fn handle_cache_done(
+    state: &mut AgentState,
+    source: PathBuf,
+    target: PathBuf,
+    ok: bool,
+    detail: String,
+) -> Vec<Action> {
+    if !ok {
+        let suffix = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(": {detail}")
+        };
+        return vec![Action::Log(format!(
+            "downscale cache failed file={}{suffix}",
+            source.display()
+        ))];
+    }
+    if !state.config.settings.downscale_cache {
+        return vec![
+            Action::Log(format!(
+                "downscale cache ready but setting is off: {}",
+                target.display()
+            )),
+            // The job may have finished after the setting was turned off.
+            Action::ClearCache,
+        ];
+    }
+    if state.paused {
+        // Renderers stay alive while paused; stopping them here would blank the
+        // desktop until the user resumes, and `set_paused(false)` reconciles
+        // onto the copy anyway.
+        return vec![Action::Log(format!(
+            "downscale cache ready while paused; reload deferred: {}",
+            target.display()
+        ))];
+    }
+    let labels: Vec<String> = state
+        .applied
+        .iter()
+        .filter(|(_, spec)| spec.path == source)
+        .map(|(label, _)| label.clone())
+        .collect();
+    if labels.is_empty() {
+        return vec![Action::Log(format!(
+            "downscale cache ready file={}",
+            target.display()
+        ))];
+    }
+    let mut actions = vec![Action::Log(format!(
+        "downscale cache ready; reloading on {}",
+        target.display()
+    ))];
+    for label in &labels {
+        actions.push(Action::StopRenderer(key_for_label(state, label)));
+        state
+            .renderers
+            .retain(|renderer| &renderer.monitor != label);
+        state.metrics.remove(label);
+        state.applied.remove(label);
+    }
+    actions.extend(reconcile(state, None, Instant::now()));
     actions
 }
 
@@ -624,6 +758,7 @@ fn reconcile(state: &mut AgentState, only: Option<&str>, now: Instant) -> Vec<Ac
             pause_on_screen_off: s.pause_on_screen_off,
             video: entry.video.sanitized(),
             gpu: s.gpu.clone(),
+            downscale_cache: s.downscale_cache,
         };
         let running = state.renderers.iter().any(|renderer| {
             renderer.monitor == label
@@ -793,7 +928,7 @@ fn sanitize(label: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, AgentState, Command, StartSpec, apply, crash_count};
+    use super::{Action, AgentState, Command, MediaRepair, StartSpec, apply, crash_count};
     use crate::desired::Rect;
     use crate::state::monitor_label;
     use bim_core::config_store::{
@@ -907,6 +1042,7 @@ mod tests {
             pause_on_screen_off: true,
             video: VideoSettings::default(),
             gpu: None,
+            downscale_cache: true,
         };
         state.applied.insert("D1".to_string(), base.clone());
         state.applied.insert(
@@ -1767,6 +1903,170 @@ mod tests {
         // And it must not come back on the next reconcile.
         let restart = pipe(Request::SetSettings { settings: serde_json::to_value(Settings::default()).unwrap() }, &mut state);
         assert!(started(&restart).is_none(), "a missing file is not playable");
+    }
+
+    /// Populate `applied` for both monitors the way the main loop does.
+    fn applied_state() -> AgentState {
+        let mut state = state_two_monitors();
+        let monitors = state.monitors.clone();
+        let _ = apply(&mut state, Command::MonitorsChanged(monitors));
+        assert!(state.applied.contains_key("D1"));
+        assert!(state.applied.contains_key("D2"));
+        state
+    }
+
+    #[test]
+    fn cache_ready_reloads_only_the_renderer_playing_that_source() {
+        let mut state = applied_state();
+        let source = state.config.library[0].path.clone();
+        let actions = apply(
+            &mut state,
+            Command::CacheDone {
+                source,
+                target: PathBuf::from("C:/cache/a-cover-2560x1600.mp4"),
+                ok: true,
+                detail: String::new(),
+            },
+        );
+
+        let stops: Vec<MonitorKey> = actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::StopRenderer(key) => Some(key.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stops, vec![key("D1")], "D2 keeps playing");
+        let specs = started(&actions).expect("the cached wallpaper reloads");
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].monitor, key("D1"));
+        assert_eq!(specs[0].path, state.config.library[0].path);
+    }
+
+    #[test]
+    fn a_failed_cache_does_not_interrupt_playback() {
+        let mut state = applied_state();
+        let source = state.config.library[0].path.clone();
+        let actions = apply(
+            &mut state,
+            Command::CacheDone {
+                source,
+                target: PathBuf::from("C:/cache/a-cover-2560x1600.mp4"),
+                ok: false,
+                detail: "ffmpeg failed: no such filter".into(),
+            },
+        );
+        assert!(started(&actions).is_none());
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::Log(line) if line.contains("downscale cache failed")
+        )));
+    }
+
+    #[test]
+    fn cache_ready_while_paused_does_not_stop_the_wallpaper() {
+        let mut state = applied_state();
+        let _ = apply(&mut state, Command::TrayPause);
+        assert!(state.paused);
+        let source = state.config.library[0].path.clone();
+        let actions = apply(
+            &mut state,
+            Command::CacheDone {
+                source,
+                target: PathBuf::from("C:/cache/a-cover-2560x1600.mp4"),
+                ok: true,
+                detail: String::new(),
+            },
+        );
+
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::StopRenderer(_))),
+            "a paused desktop must not be blanked"
+        );
+        assert!(started(&actions).is_none(), "nothing restarts while paused");
+        assert!(
+            state.applied.contains_key("D1"),
+            "the paused renderer keeps its applied spec"
+        );
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::Log(line) if line.contains("deferred")
+        )));
+    }
+
+    #[test]
+    fn cache_ready_after_the_setting_was_turned_off_clears_the_files() {
+        let mut state = applied_state();
+        state.config.settings.downscale_cache = false;
+        let source = state.config.library[0].path.clone();
+        let actions = apply(
+            &mut state,
+            Command::CacheDone {
+                source,
+                target: PathBuf::from("C:/cache/a-cover-2560x1600.mp4"),
+                ok: true,
+                detail: String::new(),
+            },
+        );
+
+        assert!(
+            matches!(actions.last(), Some(Action::ClearCache)),
+            "a copy finished after the setting went off is deleted again"
+        );
+        assert!(started(&actions).is_none());
+    }
+
+    #[test]
+    fn media_repair_fills_in_a_missing_thumbnail_and_duration() {
+        let mut state = applied_state();
+        let id = state.config.library[0].id;
+        state.config.library[0].duration_ms = None;
+
+        let actions = apply(
+            &mut state,
+            Command::MediaRepaired(MediaRepair {
+                id,
+                thumb: Some(PathBuf::from("C:/thumbs/a.jpg")),
+                duration_ms: Some(24_000),
+            }),
+        );
+
+        assert_eq!(
+            state.config.library[0].thumb,
+            PathBuf::from("C:/thumbs/a.jpg")
+        );
+        assert_eq!(state.config.library[0].duration_ms, Some(24_000));
+        assert!(
+            actions
+                .iter()
+                .any(|action| matches!(action, Action::Persist))
+        );
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::Broadcast(events) if matches!(events.first(), Some(Event::StateChanged(_)))
+        )));
+    }
+
+    #[test]
+    fn turning_the_cache_off_clears_files_and_reloads_from_the_source() {
+        let mut state = applied_state();
+        let actions = pipe(
+            Request::SetSettings {
+                settings: serde_json::json!({ "downscale_cache": false }),
+            },
+            &mut state,
+        );
+        assert!(!state.config.settings.downscale_cache);
+        assert!(
+            matches!(actions.last(), Some(Action::ClearCache)),
+            "files are deleted after the restart releases them"
+        );
+        assert!(
+            started(&actions).is_some(),
+            "renderers reload from the source"
+        );
     }
 }
 

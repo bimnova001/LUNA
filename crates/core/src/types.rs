@@ -96,6 +96,9 @@ pub struct Settings {
     /// GPU used by every renderer; `None` = Windows default adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu: Option<GpuSelection>,
+    /// Transcode large wallpapers to screen size once and play that copy.
+    #[serde(default = "default_true")]
+    pub downscale_cache: bool,
 }
 
 impl Default for Settings {
@@ -113,6 +116,7 @@ impl Default for Settings {
             spanning: false,
             fit: Fit::Cover,
             gpu: None,
+            downscale_cache: true,
         }
     }
 }

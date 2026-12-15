@@ -1,22 +1,24 @@
 //! Agent main loop: the only place that performs I/O for the state machine.
 
-use crate::command::{Action, Command, StartSpec, apply, key_for_label};
+use crate::command::{Action, Command, MediaRepair, StartSpec, apply, key_for_label};
 use crate::ipc_server;
 use crate::job::{KillJob, create_kill_job};
 use crate::spawn::{Child, SpawnRequest, spawn_renderer};
 use crate::state::{AgentState, monitor_label};
 use crate::tray::Tray;
 use crate::{autostart, single_instance};
+use bim_core::cache;
 use bim_core::config_store::ConfigStore;
 use bim_core::fit::Fit;
 use bim_core::library::{self, FfmpegTools};
 use bim_core::types::FpsCap;
 use bim_ipc::{Event, MonitorDto, decode, read_frame};
 use bim_win::monitors::{MonitorRect, MonitorWatcher};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 const TICK: Duration = Duration::from_secs(1);
 const MONITOR_POLL: Duration = Duration::from_secs(5);
@@ -86,7 +88,12 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
         keeper: None,
         tools: library::discover_tools(),
         log_path,
+        cache_jobs: HashSet::new(),
+        probe_cache: HashMap::new(),
     };
+
+    runtime.prune_cache("startup");
+    runtime.repair_media();
 
     // Protocol: `keep_agent_alive` (default on) + not portable -> agent launches
     // a keeper watching itself; `!portable` matches autostart gating.
@@ -107,6 +114,9 @@ pub fn run(cfg_dir: PathBuf, agent_exe: PathBuf) -> i32 {
                 runtime.registry.register(sink.clone());
                 let _ = sink.send(bim_ipc::Event::StateChanged(runtime.state.to_dto()));
                 continue;
+            }
+            if let Command::CacheDone { target, .. } = &command {
+                runtime.cache_jobs.remove(target);
             }
             let out = apply(&mut runtime.state, command);
             let needs_rescan = out.needs_rescan;
@@ -192,6 +202,10 @@ struct Runtime {
     keeper: Option<std::process::Child>,
     tools: FfmpegTools,
     log_path: PathBuf,
+    /// Cache files currently being transcoded (one job per target).
+    cache_jobs: HashSet<PathBuf>,
+    /// ffprobe results keyed by `cache::key` (path + size + mtime).
+    probe_cache: HashMap<String, Option<cache::SourceInfo>>,
 }
 
 impl Runtime {
@@ -239,6 +253,17 @@ impl Runtime {
                 }
                 Action::Import { paths, reply } => self.import(paths, reply),
                 Action::ReadLogs { tail_lines, reply } => self.read_logs(tail_lines, reply),
+                Action::ClearCache => {
+                    let (files, bytes) = cache::clear(&self.state.cache_dir);
+                    log(
+                        &self.log_path,
+                        &format!(
+                            "downscale cache cleared files={files} freed_mb={}",
+                            bytes / 1_048_576
+                        ),
+                    );
+                }
+                Action::PruneCache => self.prune_cache("library"),
                 Action::Log(message) => log(&self.log_path, &message),
                 Action::Exit => return Some(0),
             }
@@ -257,9 +282,10 @@ impl Runtime {
             let _ = self.tx.send(Command::MissingFile { monitor: spec.monitor });
             return;
         }
+        let playback = self.playback_path(&spec);
         let request = SpawnRequest {
             exe: self.renderer_exe.clone(),
-            args: renderer_args(&self.state, &spec),
+            args: renderer_args(&self.state, &spec, &playback),
         };
         match spawn_renderer(&self.job, &request, &spec.instance) {
             Ok(child) => {
@@ -288,6 +314,161 @@ impl Runtime {
                 });
             }
         }
+    }
+
+    /// The file this renderer should play: a screen-sized cache when one is
+    /// ready, otherwise the source plus a background transcode job.
+    fn playback_path(&mut self, spec: &StartSpec) -> PathBuf {
+        let settings = &self.state.config.settings;
+        let fit = settings.fit;
+        if !settings.downscale_cache || fit == Fit::Original {
+            return spec.path.clone();
+        }
+
+        let Some(key) = cache::key(&spec.path) else {
+            return spec.path.clone();
+        };
+        let info = match self.probe_cache.get(&key) {
+            Some(info) => *info,
+            None => {
+                let info = self
+                    .tools
+                    .ffprobe
+                    .as_deref()
+                    .and_then(|probe| cache::probe(probe, &spec.path));
+                self.probe_cache.insert(key.clone(), info);
+                info
+            }
+        };
+        let Some(info) = info else {
+            return spec.path.clone();
+        };
+        // An unknown duration could be a feature-length file, so only copy what
+        // we know is short enough to be worth transcoding.
+        let cacheable = info
+            .duration_secs
+            .is_some_and(|seconds| seconds > 0.0 && seconds <= cache::MAX_CACHE_SECONDS);
+        if !cacheable {
+            return spec.path.clone();
+        }
+
+        let rect = (spec.rect.w.max(0) as u32, spec.rect.h.max(0) as u32);
+        let Some(plan) = cache::plan((info.width, info.height), rect, fit) else {
+            return spec.path.clone();
+        };
+        let target = cache::cache_path(&self.state.cache_dir, &key, &plan);
+        if cache::is_ready(&target) {
+            log(
+                &self.log_path,
+                &format!("downscale cache using {}", target.display()),
+            );
+            return target;
+        }
+
+        let Some(ffmpeg) = self.tools.ffmpeg.clone() else {
+            return spec.path.clone();
+        };
+        if !self.cache_jobs.insert(target.clone()) {
+            // A job for this exact target is already running.
+            return spec.path.clone();
+        }
+        let source = spec.path.clone();
+        let tx = self.tx.clone();
+        log(
+            &self.log_path,
+            &format!(
+                "downscale cache building {} -> {} ({}x{})",
+                source.display(),
+                target.display(),
+                plan.width,
+                plan.height
+            ),
+        );
+        let job_target = target;
+        std::thread::spawn(move || {
+            let (ok, detail) = match cache::ensure(&ffmpeg, &source, &job_target, &plan) {
+                Ok(()) => (true, String::new()),
+                Err(error) => (false, error.to_string()),
+            };
+            let _ = tx.send(Command::CacheDone {
+                source,
+                target: job_target,
+                ok,
+                detail,
+            });
+        });
+        spec.path.clone()
+    }
+
+    /// Delete cache files whose source is no longer in the library. With the
+    /// setting off, anything left behind (a copy that finished late, or a file
+    /// a renderer still held open) is removed too.
+    fn prune_cache(&mut self, reason: &str) {
+        let (what, files, bytes) = if self.state.config.settings.downscale_cache {
+            let keep: HashSet<String> = self
+                .state
+                .config
+                .library
+                .iter()
+                .filter_map(|wallpaper| cache::key(&wallpaper.path))
+                .collect();
+            let (files, bytes) = cache::prune(&self.state.cache_dir, &keep);
+            ("pruned", files, bytes)
+        } else {
+            let (files, bytes) = cache::clear(&self.state.cache_dir);
+            ("cleared", files, bytes)
+        };
+        if files > 0 {
+            log(
+                &self.log_path,
+                &format!(
+                    "downscale cache {what} ({reason}) files={files} freed_mb={}",
+                    bytes / 1_048_576
+                ),
+            );
+        }
+    }
+
+    /// Imports made while ffmpeg could not be found have no thumbnail (the
+    /// video path is stored instead) and no duration. Rebuild them once, off
+    /// the main loop, so existing libraries heal after the installer is fixed.
+    fn repair_media(&self) {
+        if self.tools.ffmpeg.is_none() && self.tools.ffprobe.is_none() {
+            return;
+        }
+        let todo: Vec<(Uuid, PathBuf)> = self
+            .state
+            .config
+            .library
+            .iter()
+            .filter(|wallpaper| !wallpaper.missing)
+            .filter(|wallpaper| library::needs_thumb(wallpaper) || wallpaper.duration_ms.is_none())
+            .map(|wallpaper| (wallpaper.id, wallpaper.path.clone()))
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        log(
+            &self.log_path,
+            &format!("repairing media for {} wallpaper(s)", todo.len()),
+        );
+        let tools = self.tools.clone();
+        let thumbs_dir = self.state.thumbs_dir.clone();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            for (id, path) in todo {
+                let (thumb, duration_ms) = library::refresh_media(&tools, id, &path, &thumbs_dir);
+                if thumb.is_none() && duration_ms.is_none() {
+                    continue;
+                }
+                let item = MediaRepair {
+                    id,
+                    thumb,
+                    duration_ms,
+                };
+                let _ = tx.send(Command::MediaRepaired(item));
+            }
+        });
     }
 
     fn stop(&mut self, label: &str) {
@@ -503,12 +684,12 @@ fn renderer_pipe_name(instance: &str) -> String {
     format!("bim-renderer-{instance}")
 }
 
-fn renderer_args(state: &AgentState, spec: &StartSpec) -> Vec<String> {
+fn renderer_args(state: &AgentState, spec: &StartSpec, playback: &Path) -> Vec<String> {
     let settings = &state.config.settings;
     let video = spec.video.sanitized();
     let mut args = vec![
         "--file".to_string(),
-        spec.path.display().to_string(),
+        playback.display().to_string(),
         "--fps".to_string(),
         fps_arg(settings.fps_cap).to_string(),
         "--fit".to_string(),
@@ -617,7 +798,7 @@ mod tests {
     use crate::state::AgentState;
     use bim_core::monitor::MonitorKey;
     use bim_core::types::{GpuSelection, VideoSettings};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     fn spec(gpu: Option<GpuSelection>) -> StartSpec {
         StartSpec {
@@ -649,7 +830,7 @@ mod tests {
     #[test]
     fn renderer_args_include_the_selected_gpu_and_omit_it_for_auto() {
         let state = AgentState::default();
-        let auto = renderer_args(&state, &spec(None));
+        let auto = renderer_args(&state, &spec(None), Path::new(r"C:\v\a.mp4"));
         assert!(!auto.iter().any(|arg| arg == "--gpu-luid"));
         assert!(!auto.iter().any(|arg| arg == "--gpu-name"));
 
@@ -657,11 +838,25 @@ mod tests {
             luid: 0x0000_0001_0000_0002,
             name: "NVIDIA GeForce RTX 4070".into(),
         };
-        let selected = renderer_args(&state, &spec(Some(gpu)));
+        let selected = renderer_args(&state, &spec(Some(gpu)), Path::new(r"C:\v\a.mp4"));
         assert_eq!(pair(&selected, "--gpu-luid").as_deref(), Some("4294967298"));
         assert_eq!(
             pair(&selected, "--gpu-name").as_deref(),
             Some("NVIDIA GeForce RTX 4070")
+        );
+    }
+
+    #[test]
+    fn renderer_args_play_the_cached_file_when_one_is_ready() {
+        let state = AgentState::default();
+        let args = renderer_args(
+            &state,
+            &spec(None),
+            Path::new(r"C:\cache\abc-cover-2560x1600.mp4"),
+        );
+        assert_eq!(
+            pair(&args, "--file").as_deref(),
+            Some(r"C:\cache\abc-cover-2560x1600.mp4")
         );
     }
 }

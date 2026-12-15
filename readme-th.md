@@ -59,6 +59,11 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
 - **ประหยัด RAM และ GPU.** วอลเปเปอร์ใช้ scaler สำหรับภาพพื้นหลัง (bicubic ขยาย, bilinear ย่อ,
   ปิด linear-light/correct downscaling, deband, dither). ทดสอบวิดีโอ 4K บนจอ 2560x1600 ลด RAM ของ
   renderer ~23% และเวลา GPU ~55% โดยภาพที่เห็นไม่ต่าง; ตรวจและ log การถอดรหัสด้วย GPU (`d3d11va`).
+- **แคชลดขนาด (downscale cache).** วิดีโอ 4K จะถูกแปลงเป็นไฟล์ขนาดจอครั้งเดียวแล้วเล่นไฟล์นั้น
+  (RAM ส่วนตัว 542 → 319 MB, VRAM 433 → 259 MB จากการทดสอบเดิม) สร้างในเบื้องหลังและโหลดใหม่ให้
+  อัตโนมัติ เปิดใช้เป็นค่าเริ่มต้น และปิดได้ในหน้าตั้งค่า.
+- **ภาพตัวอย่างและความยาว.** ffmpeg ที่แถมมากับตัวติดตั้งสร้างภาพตัวอย่างและอ่านความยาวตอน import
+  และซ่อมรายการที่ import ไว้ก่อนหา ffmpeg เจอให้อัตโนมัติ.
 - **ตั้งค่าแยกแต่ละ video.** แต่ละวิดีโอมี **ปิดเสียง**, **ความสว่าง**, **contrast**, **ความเข้มสี**,
   **Hue/สี**, **Gamma**, **ความเร็ว** (`-100..=100`, speed `0.25..=4.0`, default `1.0`; reset; persisted).
   **ค้นหา**วิดีโอด้วยชื่อหรือ path, case-insensitive.
@@ -112,7 +117,8 @@ stable `UpgradeCode`; `MajorUpgrade AllowDowngrades`; `AllowSameVersionUpgrades`
 - **WebView2 Evergreen** สำหรับ GUI
 - **`libmpv-2.dll`.** shipped build **ต้องใช้ LGPLv2.1+**; ไม่ใช้ GPL build. `pwsh tools/fetch-mpv.ps1 -Lgpl`.
   renderer ค้นหา `BIM_MPV_DIR`, exe-dir, `<install>\resources`, vendor dev; `BIM_MPV_DIR`.
-- **ffmpeg / ffprobe** optional สำหรับ thumbnail + duration; ถ้าไม่มี fallback. ค้นหา `PATH`, `C:\ffmpeg\bin`.
+- **ffmpeg / ffprobe** optional สำหรับ thumbnail + duration + downscale cache; ถ้าไม่มี fallback.
+  ค้นหา `PATH`, `BIM_FFMPEG_DIR`, exe-dir, `<install>\resources`, `C:\ffmpeg\bin`; ซ่อม thumbnail/duration ที่ขาดให้ตอน start.
 - **LGPL legal.** `Test-MpvLgplMarker` best-effort ไม่ใช่ proof; ต้อง verify + ship licenses + legal review + corresponding source.
   default `fetch-mpv.ps1` GPL local testing only; `-DevGpl` / `-SkipMpv` ไม่ publish. `-FfmpegDir`. `-Version`.
 - **Clean machine.** production blockers/status ดู `PRODUCTION.md`. no code signing verified.
@@ -201,7 +207,7 @@ Protocol v3 push. `StateChanged`, not legacy `State`. `Event::StateChanged`. `Re
 ## Repository layout
 
 ```text
-Cargo.toml                 workspace, version 0.1.6, lints, MIT
+Cargo.toml                 workspace, version 0.1.7, lints, MIT
 Cargo.lock
 rust-toolchain.toml
 agent.md                   detailed guide for other AI agents
@@ -236,9 +242,9 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 
 ## Status
 
-- Phase 0–3 done; `PROTOCOL_VERSION=3`. version `0.1.6`. `apply()` pure-no-I/O with `Instant::now`/`Uuid::new_v4` caveat.
+- Phase 0–3 done; `PROTOCOL_VERSION=3`. version `0.1.7`. `apply()` pure-no-I/O with `Instant::now`/`Uuid::new_v4` caveat.
 - `cargo test --workspace` + `cargo clippy -D warnings` workflow; GUI `npm run build`; `node --test`. 
-- Current project test result in README; `CHANGELOG` 0.1.6. Real-desktop/real-mpv `#[ignore]`, `smoke-*`, `measure`, `soak` run separately.
+- Current project test result in README; `CHANGELOG` 0.1.7. Real-desktop/real-mpv `#[ignore]`, `smoke-*`, `measure`, `soak` run separately.
 - RAM measurement from README; not re-measure. **Not verified** transparent real Windows/WebView2, `windowEffects`, `color-mix`, `backdrop-filter`, opaque fallback, multi-renderer no-lost-line, `retention_days`, `theme.json`, raw JSON, `cargo test --ignored` unless run. 
 - Current `agent.md` says no claims without evidence. 
 
@@ -251,7 +257,7 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 3. **No error dialogs ever**; log `%LOCALAPPDATA%\BIMWallpaper\logs`.
 4. Keep `apply()` pure; I/O only main loop. no I/O in `apply`; report `Instant::now`/`Uuid::new_v4` caveat. 
 5. No secrets in commits; `.superpowers/` gitignored; `review/` not committed; don't force push; don't push `review/`. 
-6. Version `0.1.6`; `PROTOCOL_VERSION=3`; don't claim verified.
+6. Version `0.1.7`; `PROTOCOL_VERSION=3`; don't claim verified.
 7. Current docs `CHANGELOG`, `PRODUCTION`, `README`, `agent.md`. 
 
 ## License
