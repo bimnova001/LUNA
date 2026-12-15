@@ -241,6 +241,36 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 
 `.gitignore`; `.superpowers/`; no secrets. user `review/` not touch. 
 
+## ผลการทดสอบ
+
+| ชุดทดสอบ | คำสั่ง | ผล |
+|-----------|--------|----|
+| Rust ทั้ง workspace | `cargo test --workspace` | **196 ผ่าน**, 0 ไม่ผ่าน |
+| Lint | `cargo clippy --workspace --all-targets -- -D warnings` | ไม่มี warning |
+| Build GUI | `npm run build` | ผ่าน |
+| เทสต์ GUI | `node --test` ใน `crates/gui/ui/src` | **17 ผ่าน** |
+| แคชด้วย ffmpeg จริง | `cargo test -p bim_core --test cache_real -- --ignored` | **2 ผ่าน** (4K → 2560x1600 ใช้ ~15–18 วิ) |
+| Real desktop / real mpv | `cargo test --workspace -- --ignored --test-threads=1` | 24 เทสต์ `#[ignore]` รันแยกบนเดสก์ท็อปจริง |
+
+renderer บนเครื่องนี้ วอลเปเปอร์ 4K 30 fps บนจอ 2560x1600 (`cover`, ถอดรหัสด้วย GPU `d3d11va`):
+
+| กำลังเล่น | Working set | Private WS | VRAM | GPU engine |
+|-----------|-------------|------------|------|------------|
+| ไฟล์ 4K ต้นฉบับ | 583 MB | 542 MB | 433 MB | 24.8% |
+| ไฟล์แคชขนาดจอ | 360 MB | 319 MB | 259 MB | ~15% |
+
+การปรับ scaler ใน 0.1.6 บนคลิปเดียวกัน: private WS 709 → 546 MB, VRAM 557 → 430 MB, GPU engine 63.7% → 24.8%.
+
+| process / การรัน | วัดได้ | budget |
+|------------------|--------|--------|
+| renderer, 30 fps steady (คลิปก่อนหน้า, `renderer.log` `metrics`) | ~214 MB RSS / ~152 MB VRAM | 260 MB RSS / 350 MB VRAM |
+| renderer, soak 60 นาที (`soak-result.json`) | 222 → 221 MB RSS, peak 230, โต -1 MB | ไม่โต |
+| agent (supervisor) | ~12 MB RSS | |
+| keeper (watchdog) | ~3 MB RSS | |
+| GUI ตอนปิด | ~0 MB | |
+
+`tools/measure.ps1` วัดใหม่ได้.
+
 ## Status
 
 - Phase 0–3 done; `PROTOCOL_VERSION=3`. version `0.1.7`. `apply()` pure-no-I/O with `Instant::now`/`Uuid::new_v4` caveat.

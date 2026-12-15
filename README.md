@@ -221,11 +221,34 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 
 ## Test results
 
-Current `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` (clean):
+| Suite | Command | Result |
+|-------|---------|--------|
+| Rust workspace | `cargo test --workspace` | **196 passed**, 0 failed |
+| Lints | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
+| GUI build | `npm run build` | ok |
+| GUI unit tests | `node --test` in `crates/gui/ui/src` | **17 passed** |
+| Real-ffmpeg cache | `cargo test -p bim_core --test cache_real -- --ignored` | **2 passed** (4K → 2560x1600 copy in ~15–18 s) |
+| Real desktop / real mpv | `cargo test --workspace -- --ignored --test-threads=1` | 24 `#[ignore]`d tests, run separately on a real desktop |
 
-- **196 passed; 0 failed** (+24 `#[ignore]`d real-desktop / real-mpv tests run separately: `cargo test --workspace -- --ignored --test-threads=1`).
+Renderer on this machine, 4K 30 fps wallpaper on a 2560x1600 screen (`cover`, hardware decoding `d3d11va`):
 
-**RAM (per renderer, measured):** ~214 MB RSS / ~152 MB VRAM at 30 fps steady (`renderer.log` `metrics`, real video); budget **260 MB RSS / 350 MB VRAM**; 60-min soak RSS 221→221 MB, growth -1 MB (`soak-result.json`); agent ~12 MB; keeper ~3 MB; GUI ~0 when closed. `tools/measure.ps1` re-measures.
+| Playing | Working set | Private WS | VRAM | GPU engine |
+|---------|-------------|------------|------|------------|
+| 4K source | 583 MB | 542 MB | 433 MB | 24.8% |
+| Screen-sized cache | 360 MB | 319 MB | 259 MB | ~15% |
+
+The 0.1.6 scaler tuning on the same clip: private WS 709 → 546 MB, VRAM 557 → 430 MB, GPU engine
+63.7% → 24.8%.
+
+| Process / run | Measured | Budget |
+|---------------|----------|--------|
+| renderer, 30 fps steady (earlier clip, `renderer.log` `metrics`) | ~214 MB RSS / ~152 MB VRAM | 260 MB RSS / 350 MB VRAM |
+| renderer, 60-min soak (`soak-result.json`) | 222 → 221 MB RSS, peak 230, growth -1 MB | no growth |
+| agent supervisor | ~12 MB RSS | |
+| keeper watchdog | ~3 MB RSS | |
+| GUI when closed | ~0 MB | |
+
+`tools/measure.ps1` re-measures.
 
 ## Contributing
 
