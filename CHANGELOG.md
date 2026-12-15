@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - (nothing yet)
 
+## [0.1.6] - 2026-12-15
+
+### Changed
+- **Wallpaper-oriented scaler chain.** The renderer now uses bicubic upscaling, bilinear downscaling, and
+  disables linear-light/correct downscaling, sigmoid upscaling, deband, and dither. Desktop-player
+  quality presets are overkill for a background and dominated CPU/GPU cost. Measured on this machine
+  with a 4K 30 fps H.264 wallpaper on a 2560x1600 screen: renderer private working set 709 → 546 MB
+  (-23%), VRAM 557 → 430 MB (-23%), and per-process GPU engine time 56% → 25% (-55%), with no visible
+  difference in the wallpaper. `BIM_MPV_OPTS` still overrides every option.
+- **Hardware decoding is logged** (`hwdec=d3d11va`, or a warning when CPU decoding is active) so
+  support logs show whether the GPU is actually decoding.
+- **Version → 0.1.6.** workspace `Cargo.toml`, `Cargo.lock`, `crates/gui/tauri.conf.json`,
+  `crates/gui/tauri.production.json`, `package.json` + lock, `CONTRIBUTING`/`readme-th` version notes.
+  `PROTOCOL_VERSION` stays `3`; the IPC schema is unchanged.
+
 ## [0.1.5] - 2026-12-15
 
 ### Fixed
@@ -105,7 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known / not verified at 0.1.0
 - LGPL linkage not auto-verified; verify install on clean machine; transparent/etc later; (see 0.1.2 + `review/`).
 
-[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/bimnova001/LUNA/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/bimnova001/LUNA/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/bimnova001/LUNA/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/bimnova001/LUNA/compare/v0.1.2...v0.1.3

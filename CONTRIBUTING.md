@@ -172,19 +172,19 @@ Normal users don't need to delete logs. If disk space is tight, close LUNA, insp
 
 ### When reporting bugs
 
-Include `agent.log`, `renderer.log`, `keeper.log`, `gui.log`, relevant `.1`/`.2`/`.3`, version `0.1.5`, Windows version, reproduction, expected vs actual. Use `GetLogs`. Redact secrets, local usernames, document names, wallpaper paths, registry details. Don't attach `review/`, `agent.md`, generated artifacts. `renderer` output `libmpv unavailable`, `EXIT_FATAL`, `EXIT_NO_MONITORS`.
+Include `agent.log`, `renderer.log`, `keeper.log`, `gui.log`, relevant `.1`/`.2`/`.3`, version `0.1.6`, Windows version, reproduction, expected vs actual. Use `GetLogs`. Redact secrets, local usernames, document names, wallpaper paths, registry details. Don't attach `review/`, `agent.md`, generated artifacts. `renderer` output `libmpv unavailable`, `EXIT_FATAL`, `EXIT_NO_MONITORS`.
 
 ## Packaging + release
 
-Version source `Cargo.toml`, `Cargo.lock`, `crates/gui/tauri.conf.json`, `crates/gui/tauri.production.json`, `crates/gui/package.json`, `crates/gui/package-lock.json`, `crates/gui/wix/main.wxs`, `tools/build-installer.ps1`. Current version `0.1.5`. Update `CHANGELOG`. `PROTOCOL_VERSION` is separate.
+Version source `Cargo.toml`, `Cargo.lock`, `crates/gui/tauri.conf.json`, `crates/gui/tauri.production.json`, `crates/gui/package.json`, `crates/gui/package-lock.json`, `crates/gui/wix/main.wxs`, `tools/build-installer.ps1`. Current version `0.1.6`. Update `CHANGELOG`. `PROTOCOL_VERSION` is separate.
 
 ```powershell
 pwsh tools/fetch-mpv.ps1 -Lgpl          # documented LGPLv2.1+ libmpv; not proof of no-GPL linkage
 pwsh tools/build-installer.ps1 -MpvDir vendor\mpv-lgpl\dev
-pwsh tools/build-installer.ps1 -MpvDir vendor\mpv-lgpl\dev -FfmpegDir C:\ffmpeg\bin -Version 0.1.5
+pwsh tools/build-installer.ps1 -MpvDir vendor\mpv-lgpl\dev -FfmpegDir C:\ffmpeg\bin -Version 0.1.6
 ```
 
-Artifacts `target\release\bundle\msi\LUNA_<version>_x64_en-US.msi`, `target\release\bundle\nsis\LUNA_<version>_x64-setup.exe`. Current `LUNA_0.1.5_x64_en-US.msi`, `LUNA_0.1.5_x64-setup.exe`. Bundled agent + renderer + keeper + gui + `libmpv-2.dll`, `resources`, ffmpeg, ffprobe, licenses. `resources/libmpv-2.dll`. `embed-resource`.
+Artifacts `target\release\bundle\msi\LUNA_<version>_x64_en-US.msi`, `target\release\bundle\nsis\LUNA_<version>_x64-setup.exe`. Current `LUNA_0.1.6_x64_en-US.msi`, `LUNA_0.1.6_x64-setup.exe`. Bundled agent + renderer + keeper + gui + `libmpv-2.dll`, `resources`, ffmpeg, ffprobe, licenses. `resources/libmpv-2.dll`. `embed-resource`.
 
 - Do not publish GPL `vendor\mpv`, `-DevGpl`, `-SkipMpv`, or default `fetch-mpv.ps1` output. LGPLv2.1+ libmpv dynamic library; ship `LICENSES/LGPL-2.1.txt`, `LICENSES/NOTICE-MPV.md`, `LICENSE`, `PRODUCTION`, licenses + corresponding source + legal review. `Test-MpvLgplMarker` is best-effort, not proof. `ffmpeg` provenance + license + source not automatically verified.
 - `MajorUpgrade`, `UpgradeCode`, `AllowDowngrades`, version must increase for upgrades; no version regression testing means verify clean machine. User config + `%APPDATA%`, `%LOCALAPPDATA%`, autostart `BIMWallpaper`, `HKCU Run`, install-dir preservation, uninstall behavior. No code signing claimed. WebView2 + `DownloadAndInvokeBootstrapper`.

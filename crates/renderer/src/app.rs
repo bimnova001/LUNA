@@ -178,7 +178,13 @@ pub fn run(args: Args) -> i32 {
 
         for event in player.poll() {
             match event {
-                crate::mpv::PlayerEvent::Loaded => log("info", "video loaded"),
+                crate::mpv::PlayerEvent::Loaded => {
+                    log("info", "video loaded");
+                    match player.hwdec_current() {
+                        Some(hwdec) if hwdec != "no" => log("info", &format!("hwdec={hwdec}")),
+                        _ => log("warn", "hardware decoding inactive (CPU decode)"),
+                    }
+                }
                 crate::mpv::PlayerEvent::Ended(reason) => {
                     log("error", &format!("playback ended: {reason:?}"));
                     if !matches!(reason, crate::mpv::EndReason::Eof) {
