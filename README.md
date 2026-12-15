@@ -85,8 +85,9 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
 - **Thai by default.** UI language Thai first; English available. `LUNA` tray icon with a localized
   menu.
 - **Tidy.** Config in `%APPDATA%\BIMWallpaper`, logs in `%LOCALAPPDATA%\BIMWallpaper\logs`
-  (`agent.log`, `renderer.log`, `keeper.log`), atomic writes with `.bak` recovery, broken config
-  falls back to safe defaults, no telemetry.
+  (`agent.log`, `renderer.log`, `keeper.log`), imported thumbnails and downscale copies in
+  `%LOCALAPPDATA%\BIMWallpaper\thumbs` and `...\cache` (`BIM_CACHE_DIR` overrides the cache),
+  atomic writes with `.bak` recovery, broken config falls back to safe defaults, no telemetry.
 
 ## Screenshot
 
@@ -106,7 +107,8 @@ Or build from source (below) and run `agent.exe`; the tray icon appears. A produ
 (MSI + NSIS) bundling agent + renderer + keeper + `gui.exe` + LGPLv2.1+ `libmpv-2.dll` + ffmpeg +
 licenses can be built with `pwsh tools/build-installer.ps1 -MpvDir <LGPL-mpv-dir>`; **verify it by
 installing and launching on a clean Windows machine before publishing.**
-Wallpapers are managed over IPC; `gui.exe` (LUNA, Tauri 2) ships in Phase 3.
+Wallpapers are managed over IPC; `gui.exe` (LUNA, Tauri 2) is the frontend and ships beside the
+agent in the installer.
 
 Requirements: **Windows 10 1903+ / Windows 11 (x86_64)**, `libmpv-2.dll` beside the executables
 (shipped build **must** vendor an **LGPLv2.1+** build; `pwsh tools/fetch-mpv.ps1 -Lgpl` uses a documented
@@ -194,7 +196,7 @@ crates/
   agent/                   pure state machine + Win32 shell + tray + keeper IO  (Phase 2)
   keeper/                  watchdog                                             (Phase 2)
   ipc/                     protocol v3 + framed named pipes                     (Phase 2)
-  core/                    config store + library + logfile + monitor identity  (Phase 2)
+  core/                    config store + library + cache + logfile + monitor identity  (Phase 2)
   win/                     shared Win32 (monitors, no-dialog)                   (Phase 2)
   testkit/                 fake child process for supervisor tests              (Phase 2)
 assets/luna.svg            LUNA logo (MIT)
@@ -221,7 +223,7 @@ tools/                     fetch-mpv, measure, smoke, soak (PowerShell)
 
 Current `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` (clean):
 
-- **154 passed; 0 failed** (+20 `#[ignore]`d real-desktop / real-mpv tests run separately: `cargo test --workspace -- --ignored --test-threads=1`).
+- **196 passed; 0 failed** (+24 `#[ignore]`d real-desktop / real-mpv tests run separately: `cargo test --workspace -- --ignored --test-threads=1`).
 
 **RAM (per renderer, measured):** ~214 MB RSS / ~152 MB VRAM at 30 fps steady (`renderer.log` `metrics`, real video); budget **260 MB RSS / 350 MB VRAM**; 60-min soak RSS 221→221 MB, growth -1 MB (`soak-result.json`); agent ~12 MB; keeper ~3 MB; GUI ~0 when closed. `tools/measure.ps1` re-measures.
 
@@ -230,7 +232,8 @@ Current `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, project rules, packaging, and the log-retention policy.
 
 1. `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, run the
-   `#[ignore]`d suite on a real desktop before merging.
+   `#[ignore]`d suite on a real desktop before merging. GUI: `cd crates/gui; npm run build;
+   cd ui/src; node --test`.
 2. **No dialogs, no panics on user paths, no memory growth.** Add measured numbers for anything
    that touches media.
 3. **No error dialogs ever**; log to `%LOCALAPPDATA%\BIMWallpaper\logs`.

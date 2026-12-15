@@ -77,8 +77,9 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
   `--pause-on-minimized` คงไว้เพื่อ compatibility แต่ไม่ trigger.
 - **ภาษาไทย + English.** UI ไทยเป็นค่าเริ่มต้น; มีภาษาอังกฤษ. tray `LUNA`.
 - **เรียบร้อย.** config `%APPDATA%\BIMWallpaper`; logs `%LOCALAPPDATA%\BIMWallpaper\logs`
-  (`agent.log`, `renderer.log`, `keeper.log`, `gui.log`); atomic writes + `.bak`;
-  config เสีย fallback safe defaults; no telemetry.
+  (`agent.log`, `renderer.log`, `keeper.log`, `gui.log`); thumbnail ที่ import แล้วและไฟล์แคชลดขนาดอยู่ใน
+  `%LOCALAPPDATA%\BIMWallpaper\thumbs` และ `...\cache` (`BIM_CACHE_DIR` เปลี่ยนที่เก็บแคชได้);
+  atomic writes + `.bak`; config เสีย fallback safe defaults; no telemetry.
 - **Log rotation.** `bim_core::logfile`, `DEFAULT_MAX_BYTES=5 MiB`, `DEFAULT_KEEP=3`, `x.log.N`,
   `keep=0`, retention + no-panic + bounded `tail`; `BIM_LOG_DIR`; `BIM_METRICS_EVERY_SECS` default 5 (clamp ≥1).
 - **GUI themes.** `luna`, `dark`, `custom`, CSS variables, `data-theme`, `localStorage` key `luna.theme`;
@@ -152,7 +153,7 @@ GUI:
 ```powershell
 cd crates\gui
 npm run build
-node --test ui\src\theme.test.ts
+cd ui\src; node --test   # theme, wallpaperSearch, wallpaperSettings
 ```
 
 ### Build MSI + NSIS
@@ -224,7 +225,7 @@ crates/
   keeper/                  watchdog
   gui/                     Tauri 2 + Svelte; WiX MSI; package
   ipc/                     protocol v3 + framed named pipes
-  core/                    config + library + logfile + monitor identity
+  core/                    config + library + cache + logfile + monitor identity
   win/                     shared Win32
   testkit/                 fake child process
 docs/architecture.{html,png}
