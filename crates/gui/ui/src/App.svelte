@@ -133,6 +133,10 @@
       ?? gpus.find((g: any) => `name:${g?.name}` === id);
     await setSetting("gpu", gpu ? { luid: gpu.luid, name: gpu.name } : null);
   }
+  async function openGraphicsSettings() {
+    try { await invoke("open_graphics_settings"); }
+    catch (e) { console.error("open_graphics_settings", e); }
+  }
 
   // ---- GUI theme (approach A): CSS-var + data-theme + custom + transparent ----
   let theme = $state<ThemeState>(loadTheme());
@@ -393,6 +397,7 @@
             <option value="stretch">{t(lang, "settings.fit_stretch")}</option><option value="original">{t(lang, "settings.fit_original")}</option>
           </select>
         </label>
+        <p class="small">{t(lang, "settings.fit_hint")}</p>
         <label class="field">{t(lang, "settings.gpu")}
           <select value={savedGpuId} onchange={(e) => setGpu((e.target as HTMLSelectElement).value)}>
             <option value="">{t(lang, "settings.gpu_auto")}</option>
@@ -405,6 +410,7 @@
           </select>
         </label>
         <p class="small">{t(lang, "settings.gpu_hint")}</p>
+        <button onclick={openGraphicsSettings}>{t(lang, "settings.open_graphics")}</button>
 
         <fieldset class="checks theme">
           <legend>{t(lang, "settings.theme")}</legend>

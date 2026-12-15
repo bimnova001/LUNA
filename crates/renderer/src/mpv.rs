@@ -230,7 +230,20 @@ impl Player {
             player.option("vf", &format!("fps={}", cfg.fps_cap))?;
         }
         for (name, value) in cfg.fit.mpv_args() {
-            player.option(name, value)?;
+            if let Err(err) = player.option(name, value) {
+                if name == "video-unscaled" {
+                    // Older libmpv builds may not know `downscale-big`; falling
+                    // back to normal fitting avoids a 4K wallpaper overflowing
+                    // a smaller screen.
+                    crate::logger::log(
+                        "warn",
+                        &format!("cannot set {name}={value}: {err}; fitting instead"),
+                    );
+                    player.option("video-unscaled", "no")?;
+                } else {
+                    return Err(err);
+                }
+            }
         }
         // Experiment hook: BIM_MPV_OPTS="cache=no;vd-lavc-threads=2"
         if let Ok(extra) = std::env::var("BIM_MPV_OPTS") {

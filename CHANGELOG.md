@@ -10,6 +10,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - (nothing yet)
 
+## [0.1.5] - 2026-12-15
+
+### Fixed
+- **Fit → original** now maps to mpv `video-unscaled=downscale-big`: a 4K wallpaper on a smaller
+  screen is scaled down instead of overflowing the desktop. If the bundled libmpv rejects the value,
+  the renderer logs a warning and falls back to normal fitting.
+- **Multi-monitor window bounds.** `desktop::attach` used to resize every wallpaper window to the
+  whole virtual desktop at `(0,0)` on attach/re-attach, so on multi-monitor setups a wallpaper could
+  extend past its own screen. Attach now keeps the renderer's `--rect` (`attach_at`/`reattach_at`)
+  and maps it into the shell parent's client space; `attach`/`reattach` still default to the virtual
+  desktop for compatibility.
+- **GPU picker scope** is now explicit in the UI: it only chooses the wallpaper adapter, games keep
+  their own Windows per-app GPU preference. The settings page links to Windows' graphics settings.
+- Fit modes are labelled clearly in Thai/English (cover crops, contain letterboxes, original never
+  upscales past the screen).
+
+### Changed
+- **Version → 0.1.5.** workspace `Cargo.toml`, `Cargo.lock`, `crates/gui/tauri.conf.json`,
+  `crates/gui/tauri.production.json`, `package.json` + lock, `CONTRIBUTING`/`readme-th` version notes.
+  `PROTOCOL_VERSION` stays `3`; the IPC schema is unchanged.
+
 ## [0.1.4] - 2026-12-14
 
 ### Added
@@ -84,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known / not verified at 0.1.0
 - LGPL linkage not auto-verified; verify install on clean machine; transparent/etc later; (see 0.1.2 + `review/`).
 
-[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/bimnova001/LUNA/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/bimnova001/LUNA/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/bimnova001/LUNA/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/bimnova001/LUNA/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/bimnova001/LUNA/compare/v0.1.0...v0.1.2

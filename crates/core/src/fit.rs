@@ -11,7 +11,7 @@ pub enum Fit {
     Contain,
     /// Ignore aspect ratio.
     Stretch,
-    /// No scaling at all.
+    /// Native size, but downscaled when the video is larger than the screen.
     Original,
 }
 
@@ -22,7 +22,9 @@ impl Fit {
             Fit::Cover => vec![("panscan", "1.0")],
             Fit::Contain => vec![("panscan", "0")],
             Fit::Stretch => vec![("keepaspect", "no")],
-            Fit::Original => vec![("video-unscaled", "yes")],
+            // `downscale-big`: keep 1:1 pixels unless the video is larger than
+            // the window, in which case it is scaled down to fit (never up).
+            Fit::Original => vec![("video-unscaled", "downscale-big")],
         }
     }
 }
@@ -47,7 +49,10 @@ mod tests {
     }
 
     #[test]
-    fn original_disables_scaling() {
-        assert_eq!(Fit::Original.mpv_args(), vec![("video-unscaled", "yes")]);
+    fn original_downscales_only_when_larger_than_the_window() {
+        assert_eq!(
+            Fit::Original.mpv_args(),
+            vec![("video-unscaled", "downscale-big")]
+        );
     }
 }

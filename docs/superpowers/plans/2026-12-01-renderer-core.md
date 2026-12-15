@@ -152,7 +152,7 @@ fn fit_maps_to_mpv_flags() {
     assert_eq!(Fit::Cover.mpv_args(), vec![("panscan", "1.0")]);
     assert_eq!(Fit::Contain.mpv_args(), vec![("panscan", "0")]);
     assert_eq!(Fit::Stretch.mpv_args(), vec![("keepaspect", "no")]);
-    assert_eq!(Fit::Original.mpv_args(), vec![("video-unscaled", "yes")]);
+    assert_eq!(Fit::Original.mpv_args(), vec![("video-unscaled", "downscale-big")]);
 }
 #[test]
 fn settings_roundtrip_toml_keeps_spanning_false_by_default() {

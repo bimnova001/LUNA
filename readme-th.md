@@ -52,7 +52,10 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
 - **เลือก GPU ที่ใช้เรนเดอร์.** เลือกการ์ดจอจริง (**ตั้งค่า → GPU ที่ใช้เรนเดอร์**; ค่าเริ่มต้นคือ
   อัตโนมัติ/การ์ดจอหลัก). agent เป็นคน list DXGI adapters, renderer pin `d3d11-adapter` ของ libmpv
   และสร้าง D3D11 device สำหรับ metrics/presenter บนการ์ดเดียวกัน; ถ้าอัปเดตไดรเวอร์หรือถอด dock
-  แล้วการ์ดหาย จะ fallback ไปการ์ดจอหลักแทนจอดำ.
+  แล้วการ์ดหาย จะ fallback ไปการ์ดจอหลักแทนจอดำ. **มีผลกับวอลเปเปอร์เท่านั้น** เกม/แอปอื่นใช้
+  การตั้งค่า GPU แยกของ Windows (ในหน้าตั้งค่ามีปุ่มเปิดหน้านั้น).
+- **โหมดจัดภาพ.** `cover` เต็มจอและครอปส่วนเกิน, `contain` เห็นภาพครบแต่มีแถบดำ, `stretch` ยืดโดย
+  ไม่สนอัตราส่วน, `original` คงขนาดพิกเซลเดิมแต่ย่อลงเมื่อวิดีโอใหญ่กว่าจอ (ไม่ล้นออกนอกจอ).
 - **ตั้งค่าแยกแต่ละ video.** แต่ละวิดีโอมี **ปิดเสียง**, **ความสว่าง**, **contrast**, **ความเข้มสี**,
   **Hue/สี**, **Gamma**, **ความเร็ว** (`-100..=100`, speed `0.25..=4.0`, default `1.0`; reset; persisted).
   **ค้นหา**วิดีโอด้วยชื่อหรือ path, case-insensitive.
@@ -195,7 +198,7 @@ Protocol v3 push. `StateChanged`, not legacy `State`. `Event::StateChanged`. `Re
 ## Repository layout
 
 ```text
-Cargo.toml                 workspace, version 0.1.4, lints, MIT
+Cargo.toml                 workspace, version 0.1.5, lints, MIT
 Cargo.lock
 rust-toolchain.toml
 agent.md                   detailed guide for other AI agents
@@ -230,9 +233,9 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 
 ## Status
 
-- Phase 0–3 done; `PROTOCOL_VERSION=3`. version `0.1.4`. `apply()` pure-no-I/O with `Instant::now`/`Uuid::new_v4` caveat.
+- Phase 0–3 done; `PROTOCOL_VERSION=3`. version `0.1.5`. `apply()` pure-no-I/O with `Instant::now`/`Uuid::new_v4` caveat.
 - `cargo test --workspace` + `cargo clippy -D warnings` workflow; GUI `npm run build`; `node --test`. 
-- Current project test result in README; `CHANGELOG` 0.1.4. Real-desktop/real-mpv `#[ignore]`, `smoke-*`, `measure`, `soak` run separately.
+- Current project test result in README; `CHANGELOG` 0.1.5. Real-desktop/real-mpv `#[ignore]`, `smoke-*`, `measure`, `soak` run separately.
 - RAM measurement from README; not re-measure. **Not verified** transparent real Windows/WebView2, `windowEffects`, `color-mix`, `backdrop-filter`, opaque fallback, multi-renderer no-lost-line, `retention_days`, `theme.json`, raw JSON, `cargo test --ignored` unless run. 
 - Current `agent.md` says no claims without evidence. 
 
@@ -245,7 +248,7 @@ vendor/                    gitignored mpv; vendor/mpv GPL dev; vendor/mpv-lgpl L
 3. **No error dialogs ever**; log `%LOCALAPPDATA%\BIMWallpaper\logs`.
 4. Keep `apply()` pure; I/O only main loop. no I/O in `apply`; report `Instant::now`/`Uuid::new_v4` caveat. 
 5. No secrets in commits; `.superpowers/` gitignored; `review/` not committed; don't force push; don't push `review/`. 
-6. Version `0.1.4`; `PROTOCOL_VERSION=3`; don't claim verified.
+6. Version `0.1.5`; `PROTOCOL_VERSION=3`; don't claim verified.
 7. Current docs `CHANGELOG`, `PRODUCTION`, `README`, `agent.md`. 
 
 ## License

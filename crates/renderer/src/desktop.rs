@@ -6,7 +6,7 @@
 //! stays valid.
 
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW, FindWindowW, GWL_EXSTYLE,
     GWL_STYLE, GW_HWNDNEXT, GetClassNameW, GetParent, GetSystemMetrics,
@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_POPUP, WS_VISIBLE, HWND_BOTTOM,
 };
+use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::core::w;
 
@@ -251,11 +252,20 @@ fn shell_snapshot() -> Vec<(ShellSnap, HWND)> {
 }
 
 /// Parent the window under WorkerW, or keep it bottom-most if the shell refuses.
+///
+/// Defaults to the whole virtual desktop. Renderers bound to one monitor must
+/// use [`attach_at`] so the window stays inside that monitor instead of
+/// covering every screen.
 pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
+    attach_at(hwnd, virtual_screen_rect(), timeout)
+}
+
+/// Parent the window under WorkerW and size it to `rect`.
+pub fn attach_at(hwnd: HWND, rect: Rect, timeout: Duration) -> AttachOutcome {
     let parent_result = match find_workerw(timeout) {
         Some(worker) => unsafe { SetParent(hwnd, Some(worker)) },
         None => {
-            return match fallback_bottom_most(hwnd) {
+            return match fallback_bottom_most(hwnd, rect) {
                 Ok(()) => AttachOutcome::BottomMost,
                 Err(err) => AttachOutcome::Failed(format!("no WorkerW and fallback failed: {err}")),
             };
@@ -273,16 +283,21 @@ pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
                     GWL_STYLE,
                     (style | WS_CHILD.0 as isize) & !(WS_POPUP.0 as isize),
                 );
-                let rect = virtual_screen_rect();
                 // Do NOT push to the bottom of Progman: SHELLDLL_DefView (opaque
                 // desktop background + icons) would paint over us. Under the
                 // wallpaper-layer WorkerW / parent, keep order; never re-order up
                 // over the icons. (canonical sibling-WorkerW parenting above.)
+                // Child windows are positioned in the parent's client space.
+                // Convert the wanted screen rect so negative-origin monitors
+                // (left/above the primary) stay on their own screen.
+                let parent = GetParent(hwnd).ok().filter(|p| !p.is_invalid());
+                let mut origin = POINT { x: rect.x, y: rect.y };
+                let _ = MapWindowPoints(None, parent, std::slice::from_mut(&mut origin));
                 let _ = SetWindowPos(
                     hwnd,
                     None,
-                    0,
-                    0,
+                    origin.x,
+                    origin.y,
                     rect.w,
                     rect.h,
                     SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOZORDER,
@@ -302,7 +317,7 @@ pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
             if parented {
                 AttachOutcome::Parented(hwnd)
             } else {
-                match fallback_bottom_most(hwnd) {
+                match fallback_bottom_most(hwnd, rect) {
                     Ok(()) => AttachOutcome::BottomMost,
                     Err(err) => AttachOutcome::Failed(format!("parent did not stick: {err}")),
                 }
@@ -310,7 +325,7 @@ pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
         }
         Err(err) => {
             crate::logger::log("warn", &format!("attach SetParent failed: {err}"));
-            match fallback_bottom_most(hwnd) {
+            match fallback_bottom_most(hwnd, rect) {
                 Ok(()) => AttachOutcome::BottomMost,
                 Err(e) => AttachOutcome::Failed(format!("SetParent failed: {err}; {e}")),
             }
@@ -318,7 +333,7 @@ pub fn attach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
     }
 }
 
-fn fallback_bottom_most(hwnd: HWND) -> windows::core::Result<()> {
+fn fallback_bottom_most(hwnd: HWND, rect: Rect) -> windows::core::Result<()> {
     crate::logger::log("warn", "attach fallback: no shell parent; bottom-most no-parent (degraded)");
     unsafe {
         let _ = SetParent(hwnd, None);
@@ -331,7 +346,6 @@ fn fallback_bottom_most(hwnd: HWND) -> windows::core::Result<()> {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let keep: isize = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
         let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | keep);
-        let rect = virtual_screen_rect();
         SetWindowPos(
             hwnd,
             Some(HWND_BOTTOM),
@@ -363,7 +377,11 @@ pub fn attach_state(hwnd: HWND) -> AttachState {
 }
 
 pub fn reattach(hwnd: HWND, timeout: Duration) -> AttachOutcome {
-    match attach(hwnd, timeout) {
+    reattach_at(hwnd, virtual_screen_rect(), timeout)
+}
+
+pub fn reattach_at(hwnd: HWND, rect: Rect, timeout: Duration) -> AttachOutcome {
+    match attach_at(hwnd, rect, timeout) {
         AttachOutcome::Failed(err) => {
             if hwnd.is_invalid() || !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
                 AttachOutcome::Failed(format!("{err}; window handle is gone"))
@@ -410,7 +428,7 @@ impl WallpaperSurface {
         if self.is_attached() {
             return AttachState::Attached;
         }
-        match attach(self.hwnd, timeout) {
+        match attach_at(self.hwnd, self.rect, timeout) {
             AttachOutcome::Parented(_) | AttachOutcome::BottomMost => AttachState::Attached,
             AttachOutcome::Failed(_) => AttachState::Lost,
         }

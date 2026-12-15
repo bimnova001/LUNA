@@ -38,7 +38,13 @@ fn run(_log_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![agent_request, agent_state, agent_hello, read_thumb])
+        .invoke_handler(tauri::generate_handler![
+            agent_request,
+            agent_state,
+            agent_hello,
+            read_thumb,
+            open_graphics_settings
+        ])
         .run(tauri::generate_context!())?;
     Ok(())
 }
@@ -95,6 +101,17 @@ async fn agent_request(request: serde_json::Value) -> Result<serde_json::Value, 
 #[tauri::command]
 async fn agent_state() -> Result<serde_json::Value, String> {
     agent_request(serde_json::json!("GetState")).await
+}
+
+/// Open Windows' per-app graphics settings so users can choose a GPU for a
+/// game. LUNA's own GPU picker only affects wallpaper renderers.
+#[tauri::command]
+fn open_graphics_settings() -> Result<(), String> {
+    std::process::Command::new("explorer.exe")
+        .arg("ms-settings:display-advancedgraphics")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Read a thumbnail JPEG from the thumbs dir and return a `data:` URL.

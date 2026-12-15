@@ -58,6 +58,11 @@ https://github.com/user-attachments/assets/de9f954c-4418-4921-9263-0eac72cd73a0
   GPU**; automatic/system default stays the default). The agent lists DXGI adapters, the renderer
   pins libmpv's `d3d11-adapter` and creates its D3D11 metrics/presenter device on the same adapter,
   and a driver update or unplugged dock falls back to the default GPU instead of a black desktop.
+  This only affects wallpaper renderers; games keep their Windows per-app GPU preference (the
+  settings page links to Windows' graphics settings).
+- **Fit modes.** `cover` fills the screen and crops the overflow, `contain` letterboxes the whole
+  frame, `stretch` ignores the aspect ratio, and `original` keeps native pixels but downscales when
+  the video is larger than the screen (never overflows the desktop).
 - **Per-video adjustments.** Every wallpaper has independent **muted**, **brightness**, **contrast**,
   **saturation**, **hue**, **gamma**, **speed** (`-100..=100`, speed `0.25..=4.0`, muted + neutral +
   `1.0` defaults; reset; persisted). Search the library by **title or path** (case-insensitive).
